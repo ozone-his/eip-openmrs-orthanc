@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.ozonehis.eip.openmrs.orthanc.RadiologyConcepts;
@@ -22,6 +23,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,7 +31,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Runs the processor against a local HTTP server standing in for OpenMRS, so the assertions are on
- * the Task query that actually goes over the wire (UVL-EMR#301).
+ * the Task query that actually goes over the wire (UVL-EMR#301), and on the pages of the
+ * ServiceRequest search it actually reads (UVL-EMR#424).
  */
 class RadiologyOrderWorklistProcessorTest {
 
@@ -42,6 +45,20 @@ class RadiologyOrderWorklistProcessorTest {
     private static final String OTHER_SERVICE_REQUEST_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
     private static final String PATIENT_ID = "9b1f2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+
+    /** A lab order concept: active, in the window, not radiology. */
+    private static final String LAB_CONCEPT = "1015AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    /**
+     * What OpenMRS FHIR2 writes as a next link: the server base it believes it has (here a public
+     * host the bridge cannot use) plus the cached-search query.
+     */
+    private static final String FOREIGN_BASE = "https://emr.example.org/openmrs/ws/fhir2/R4";
+
+    private final List<String> pageQueries = new ArrayList<>();
+
+    /** Serves page n (1-based) of the ServiceRequest search when set; null serves the single page. */
+    private IntFunction<String> pages;
 
     private HttpServer server;
 
@@ -60,7 +77,15 @@ class RadiologyOrderWorklistProcessorTest {
     @BeforeEach
     void setup() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/openmrs/ws/fhir2/R4/ServiceRequest", exchange -> respond(exchange, serviceRequestBundle(srConcept, srText)));
+        server.createContext("/openmrs/ws/fhir2/R4/ServiceRequest", exchange -> respond(exchange,
+                pages != null ? pages.apply(1) : serviceRequestBundle(srConcept, srText)));
+        // Where a next link leads once rebased: /ws/fhir2/R4?_getpages=...&_getpagesoffset=<n*100>
+        server.createContext("/openmrs/ws/fhir2/R4", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            pageQueries.add(query);
+            int offset = Integer.parseInt(query.replaceAll(".*_getpagesoffset=(\\d+).*", "$1"));
+            respond(exchange, pages.apply(offset / RadiologyOrderWorklistProcessor.PAGE_SIZE + 1));
+        });
         server.createContext("/openmrs/ws/fhir2/R4/Patient/", exchange -> respond(exchange, patient()));
         server.createContext("/openmrs/ws/fhir2/R4/Task", exchange -> {
             taskQueries.add(exchange.getRequestURI().getRawQuery());
@@ -93,7 +118,96 @@ class RadiologyOrderWorklistProcessorTest {
 
         assertEquals(List.of("based-on=ServiceRequest/" + SERVICE_REQUEST_ID), taskQueries);
         verify(orthancWorklistHandler)
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("XR"));
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("DX"));
+    }
+
+    @Test
+    void shouldScheduleAnXrayWithTheConfiguredXrayModality() throws Exception {
+        // UVL-EMR#424: XR is not what the X-ray unit calls an X-ray; DX is the default, and it is configurable.
+        ReflectionTestUtils.setField(processor, "radiologyConcepts", new RadiologyConcepts(null, "cr"));
+        taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
+
+        processor.process(null);
+
+        verify(orthancWorklistHandler)
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("CR"));
+    }
+
+    @Test
+    void shouldFollowNextLinksToAPaidXrayBeyondTheFirstPage() throws Exception {
+        // UVL-EMR#424: a full first page of lab orders, the paid X-ray on page three. Only the first
+        // page was read, so the X-ray waited until the orders before it left the seven-day window.
+        pages = page -> page < 3
+                ? labPage(page, FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=" + page * 100 + "&_count=100")
+                : bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")}, null);
+        taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
+
+        processor.process(null);
+
+        assertEquals(
+                List.of("_getpages=abc&_getpagesoffset=100&_count=100", "_getpages=abc&_getpagesoffset=200&_count=100"),
+                pageQueries,
+                "both next links are followed, and rebased onto openmrsBaseUrl rather than the host they name");
+        assertEquals(List.of("based-on=ServiceRequest/" + SERVICE_REQUEST_ID), taskQueries);
+        verify(orthancWorklistHandler)
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("DX"));
+    }
+
+    @Test
+    void shouldStopWhenANextLinkRepeatsAPageAlreadyRead() throws Exception {
+        // Page 2 links back to itself: read once, then stop - and its X-ray is still scheduled.
+        pages = page -> page == 1
+                ? labPage(page, FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=100&_count=100")
+                : bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
+                        FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=100&_count=100");
+        taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
+
+        processor.process(null);
+
+        assertEquals(1, pageQueries.size());
+        verify(orthancWorklistHandler)
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("DX"));
+    }
+
+    @Test
+    void shouldStopFollowingNextLinksAfterTheMaximumPageCount() throws Exception {
+        // A server that never stops offering a next page: the poll reads MAX_PAGES and returns.
+        pages = page -> labPage(page, FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=" + page * 100 + "&_count=100");
+
+        processor.process(null);
+
+        assertEquals(RadiologyOrderWorklistProcessor.MAX_PAGES - 1, pageQueries.size());
+        verify(orthancWorklistHandler, never())
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void shouldKeepThePagesAlreadyReadWhenALaterPageFails() throws Exception {
+        // The X-ray is on page 1; page 2 is a 404. The X-ray must still be scheduled.
+        pages = page -> bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
+                "http://127.0.0.1:1/openmrs/ws/fhir2/R4/Nowhere?_getpages=gone");
+        server.createContext("/openmrs/ws/fhir2/R4/Nowhere", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
+
+        processor.process(null);
+
+        verify(orthancWorklistHandler, times(1))
+                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), eq("DX"));
+    }
+
+    @Test
+    void shouldRebaseNextLinksOntoTheOpenmrsBaseUrl() {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/openmrs";
+
+        assertEquals(base + "/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100",
+                processor.rebaseOnOpenmrs("https://emr.example.org/openmrs/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100"));
+        assertEquals(base + "/ws/fhir2/R4?_getpages=abc",
+                processor.rebaseOnOpenmrs("http://openmrs:8080/openmrs/ws/fhir2/R4?_getpages=abc"));
+        assertEquals(base + "/ws/fhir2/R4?_getpages=abc", processor.rebaseOnOpenmrs("/openmrs/ws/fhir2/R4?_getpages=abc"));
+        assertEquals(base + "/ws/fhir2/R4?_getpages=abc", processor.rebaseOnOpenmrs("?_getpages=abc"));
     }
 
     @Test
@@ -129,11 +243,24 @@ class RadiologyOrderWorklistProcessorTest {
     }
 
     private static String serviceRequestBundle(String concept, String text) {
-        return "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[{\"resource\":{"
-                + "\"resourceType\":\"ServiceRequest\",\"id\":\"" + SERVICE_REQUEST_ID + "\","
+        return bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, concept, text)}, null);
+    }
+
+    private static String serviceRequest(String id, String concept, String text) {
+        return "{\"resourceType\":\"ServiceRequest\",\"id\":\"" + id + "\","
                 + "\"status\":\"active\",\"authoredOn\":\"2026-09-24T08:00:00+00:00\","
                 + "\"code\":{\"text\":\"" + text + "\",\"coding\":[{\"code\":\"" + concept + "\"}]},"
-                + "\"subject\":{\"reference\":\"Patient/" + PATIENT_ID + "\"}}}]}";
+                + "\"subject\":{\"reference\":\"Patient/" + PATIENT_ID + "\"}}";
+    }
+
+    /** A full page of PAGE_SIZE active lab orders, linking to {@code next}. */
+    private static String labPage(int page, String next) {
+        String[] labOrders = new String[RadiologyOrderWorklistProcessor.PAGE_SIZE];
+        for (int i = 0; i < labOrders.length; i++) {
+            String id = String.format("%08d-0000-4000-8000-%012d", page, i);
+            labOrders[i] = serviceRequest(id, LAB_CONCEPT, "Hemoglobin");
+        }
+        return bundleOf(labOrders, next);
     }
 
     private static String patient() {
@@ -148,6 +275,10 @@ class RadiologyOrderWorklistProcessorTest {
     }
 
     private static String bundleOf(String... resources) {
+        return bundleOf(resources, null);
+    }
+
+    private static String bundleOf(String[] resources, String next) {
         StringBuilder entries = new StringBuilder();
         for (String resource : resources) {
             if (entries.length() > 0) {
@@ -155,6 +286,8 @@ class RadiologyOrderWorklistProcessorTest {
             }
             entries.append("{\"resource\":").append(resource).append('}');
         }
-        return "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[" + entries + "]}";
+        String link = next == null ? "" : "\"link\":[{\"relation\":\"self\",\"url\":\"" + FOREIGN_BASE
+                + "/ServiceRequest\"},{\"relation\":\"next\",\"url\":\"" + next + "\"}],";
+        return "{\"resourceType\":\"Bundle\",\"type\":\"searchset\"," + link + "\"entry\":[" + entries + "]}";
     }
 }
