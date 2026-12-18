@@ -32,7 +32,9 @@ class OrthancEventListenerRouteTest extends CamelTestSupport {
             props.load(in);
         }
 
-        assertEquals(OrthancEventListenerRoute.ENDPOINT, props.getProperty("db-event.destinations").trim());
+        assertEquals(
+                OrthancEventListenerRoute.ENDPOINT,
+                props.getProperty("db-event.destinations").trim());
     }
 
     @Test

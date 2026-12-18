@@ -9,10 +9,11 @@ package com.ozonehis.eip.openmrs.orthanc.processors;
 
 import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsAttachmentHandler;
-import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsObsHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsDiagnosticReportHandler;
+import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsObsHandler;
 import com.ozonehis.eip.openmrs.orthanc.models.obs.Attachment;
 import com.ozonehis.eip.openmrs.orthanc.repository.ProcessedStudyRepository;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -23,8 +24,6 @@ import org.apache.camel.ProducerTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * Orthanc's /changes REST feed does not report study deletions (confirmed by
@@ -77,8 +76,10 @@ public class OrphanedStudyCleanupProcessor implements Processor {
                 String diagnosticReportUuid = entry.diagnosticReportUuid;
 
                 if (!studyExistsInOrthanc(orthancStudyId)) {
-                    log.info("Orthanc study {} no longer exists - cleaning up result Observation {} and any linked attachments",
-                        orthancStudyId, diagnosticReportUuid);
+                    log.info(
+                            "Orthanc study {} no longer exists - cleaning up result Observation {} and any linked attachments",
+                            orthancStudyId,
+                            diagnosticReportUuid);
                     try {
                         if (diagnosticReportUuid != null && !diagnosticReportUuid.isEmpty()) {
                             openmrsDiagnosticReportHandler.deleteResult(diagnosticReportUuid);
@@ -106,18 +107,22 @@ public class OrphanedStudyCleanupProcessor implements Processor {
      * given (now-deleted) Orthanc study ID. Attachment comments contain the
      * Stone viewer URL with an orthancId= query parameter matching the study.
      */
-    private void deleteAttachmentsForStudy(ProducerTemplate producerTemplate, String patientUuid, String orthancStudyId) {
+    private void deleteAttachmentsForStudy(
+            ProducerTemplate producerTemplate, String patientUuid, String orthancStudyId) {
         try {
-            List<Attachment> patientAttachments =
-                    openmrsObsHandler.getObsByPatientUUIDAndConceptUUID(producerTemplate, patientUuid, attachmentConceptId);
+            List<Attachment> patientAttachments = openmrsObsHandler.getObsByPatientUUIDAndConceptUUID(
+                    producerTemplate, patientUuid, attachmentConceptId);
             for (Attachment attachment : patientAttachments) {
                 String comment = attachment.getComment();
                 if (comment != null && comment.contains(orthancStudyId)) {
                     try {
                         openmrsAttachmentHandler.deleteAttachment(attachment.getUuid());
                     } catch (Exception e) {
-                        log.warn("Failed to delete attachment {} for study {}: {}",
-                            attachment.getUuid(), orthancStudyId, e.getMessage());
+                        log.warn(
+                                "Failed to delete attachment {} for study {}: {}",
+                                attachment.getUuid(),
+                                orthancStudyId,
+                                e.getMessage());
                     }
                 }
             }
@@ -133,16 +138,18 @@ public class OrphanedStudyCleanupProcessor implements Processor {
     private boolean studyExistsInOrthanc(String orthancStudyId) {
         try {
             Request request = new Request.Builder()
-                .url(orthancBaseUrl + "/studies/" + orthancStudyId)
-                .header("token", orthancTokenProvider.getToken())
-                .get()
-                .build();
+                    .url(orthancBaseUrl + "/studies/" + orthancStudyId)
+                    .header("token", orthancTokenProvider.getToken())
+                    .get()
+                    .build();
             try (Response response = httpClient.newCall(request).execute()) {
                 return response.isSuccessful();
             }
         } catch (Exception e) {
-            log.warn("Could not check existence of study {}: {} - assuming it still exists (fail safe)",
-                orthancStudyId, e.getMessage());
+            log.warn(
+                    "Could not check existence of study {}: {} - assuming it still exists (fail safe)",
+                    orthancStudyId,
+                    e.getMessage());
             return true; // fail safe: don't delete on network error
         }
     }

@@ -10,13 +10,12 @@ package com.ozonehis.eip.openmrs.orthanc.models.diagnosticreport;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Collections;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.Collections;
-import java.util.List;
 
 @Data
 @Builder
@@ -62,12 +61,8 @@ public class DiagnosticReportResource {
     // ── Static factory helpers ────────────────────────────────────────────────
 
     public static List<CodeableConcept> buildRadiologyCategory() {
-        Coding coding = new Coding(
-                "http://terminology.hl7.org/CodeSystem/v2-0074",
-                "RAD",
-                "Radiology");
-        return Collections.singletonList(new CodeableConcept(
-                Collections.singletonList(coding), "Radiology"));
+        Coding coding = new Coding("http://terminology.hl7.org/CodeSystem/v2-0074", "RAD", "Radiology");
+        return Collections.singletonList(new CodeableConcept(Collections.singletonList(coding), "Radiology"));
     }
 
     // OpenMRS FHIR2 maps DiagnosticReport.code by concept UUID (no system).
@@ -75,10 +70,7 @@ public class DiagnosticReportResource {
     public static final String PROCEDURE_CONCEPT_UUID = "27fe6714-0bc6-4435-adb0-818538abe42c";
 
     public static CodeableConcept buildCode(String studyInstanceUID, String modality) {
-        Coding conceptCoding = new Coding(
-                null,
-                PROCEDURE_CONCEPT_UUID,
-                "Procedure");
+        Coding conceptCoding = new Coding(null, PROCEDURE_CONCEPT_UUID, "Procedure");
         return new CodeableConcept(Collections.singletonList(conceptCoding), "Procedure");
     }
 

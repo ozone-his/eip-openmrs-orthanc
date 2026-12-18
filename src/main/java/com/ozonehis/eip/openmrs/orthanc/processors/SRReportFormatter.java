@@ -8,7 +8,6 @@
 package com.ozonehis.eip.openmrs.orthanc.processors;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -30,8 +29,11 @@ public final class SRReportFormatter {
 
     /** Bookkeeping items OHIF writes into every group; they mean nothing to a clinician. */
     private static final Set<String> IGNORED_CONCEPTS = Set.of(
-            "Tracking Identifier", "Tracking Unique Identifier", "Language of Content Item and Descendants",
-            "Person Observer Name", "Procedure reported");
+            "Tracking Identifier",
+            "Tracking Unique Identifier",
+            "Language of Content Item and Descendants",
+            "Person Observer Name",
+            "Procedure reported");
 
     private static final Set<String> LABEL_CONCEPTS = Set.of("Comment", "Finding", "Finding Site");
 
@@ -105,7 +107,9 @@ public final class SRReportFormatter {
             } else if ("TEXT".equals(type)) {
                 addIfPresent(labels, text(item, "TextValue"));
             } else if ("NUM".equals(type)) {
-                addIfPresent(measures, measurement(concept, item.path("MeasuredValueSequence").path(0)));
+                addIfPresent(
+                        measures,
+                        measurement(concept, item.path("MeasuredValueSequence").path(0)));
             }
         }
         String label = String.join(", ", labels);
@@ -123,7 +127,10 @@ public final class SRReportFormatter {
         }
         String value;
         try {
-            value = new BigDecimal(raw.trim()).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            value = new BigDecimal(raw.trim())
+                    .setScale(1, RoundingMode.HALF_UP)
+                    .stripTrailingZeros()
+                    .toPlainString();
         } catch (NumberFormatException e) {
             value = raw.trim();
         }

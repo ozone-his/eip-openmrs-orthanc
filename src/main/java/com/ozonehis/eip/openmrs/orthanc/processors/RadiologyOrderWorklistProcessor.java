@@ -12,6 +12,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ozonehis.eip.openmrs.orthanc.RadiologyConcepts;
 import com.ozonehis.eip.openmrs.orthanc.handlers.orthanc.OrthancWorklistHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.orthanc.WorklistFields;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -21,19 +33,6 @@ import org.apache.camel.Processor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -60,8 +59,8 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     static final long DEFAULT_READ_TIMEOUT_SECONDS = 120;
 
     private OkHttpClient httpClient = new OkHttpClient.Builder()
-        .readTimeout(DEFAULT_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .build();
+            .readTimeout(DEFAULT_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build();
     private final ObjectMapper mapper = new ObjectMapper();
 
     /**
@@ -99,13 +98,14 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     static final int MAX_PAGES = 50;
 
     @Autowired
-    private com.ozonehis.eip.openmrs.orthanc.repository.ProcessedRadiologyOrderRepository processedRadiologyOrderRepository;
+    private com.ozonehis.eip.openmrs.orthanc.repository.ProcessedRadiologyOrderRepository
+            processedRadiologyOrderRepository;
 
     @Override
     public void process(Exchange exchange) throws Exception {
         String since = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
-            .withZone(ZoneOffset.UTC)
-            .format(Instant.now().minus(LOOKBACK_DAYS, ChronoUnit.DAYS));
+                .withZone(ZoneOffset.UTC)
+                .format(Instant.now().minus(LOOKBACK_DAYS, ChronoUnit.DAYS));
 
         log.debug("Polling for radiology ServiceRequests since {}", since);
 
@@ -145,28 +145,36 @@ public class RadiologyOrderWorklistProcessor implements Processor {
                 String srId = sr.path("id").asText("");
                 String authored = sr.path("authoredOn").asText("");
 
-                log.debug("Checking SR id={} status={} code_codings_size={} coding_isArray={}", 
-                    srId, sr.path("status").asText(), 
-                    sr.path("code").path("coding").size(),
-                    sr.path("code").path("coding").isArray());
-                if (processedRadiologyOrderRepository.exists(srId)) { log.debug("Already processed {}", srId); continue; }
+                log.debug(
+                        "Checking SR id={} status={} code_codings_size={} coding_isArray={}",
+                        srId,
+                        sr.path("status").asText(),
+                        sr.path("code").path("coding").size(),
+                        sr.path("code").path("coding").isArray());
+                if (processedRadiologyOrderRepository.exists(srId)) {
+                    log.debug("Already processed {}", srId);
+                    continue;
+                }
 
                 // Only process active orders
                 String status = sr.path("status").asText("");
-                if (!"active".equals(status)) { log.debug("Skipping non-active SR {} status={}", srId, status); continue; }
+                if (!"active".equals(status)) {
+                    log.debug("Skipping non-active SR {} status={}", srId, status);
+                    continue;
+                }
 
                 // Filter by concept UUID whitelist, keeping the matched concept for the modality
                 String radiologyConcept = null;
                 for (JsonNode coding : sr.path("code").path("coding")) {
                     String conceptCode = coding.path("code").asText("");
-                    log.debug("SR {} concept code: {}", srId.substring(0,8), conceptCode);
+                    log.debug("SR {} concept code: {}", srId.substring(0, 8), conceptCode);
                     if (radiologyConcepts.contains(conceptCode)) {
                         radiologyConcept = conceptCode;
                         break;
                     }
                 }
                 if (radiologyConcept == null) {
-                    log.info("Skipping non-radiology SR {}", srId.substring(0,8));
+                    log.info("Skipping non-radiology SR {}", srId.substring(0, 8));
                     continue;
                 }
                 // Get patient info
@@ -187,7 +195,8 @@ public class RadiologyOrderWorklistProcessor implements Processor {
 
                 // Patient name
                 String family = patient.path("name").path(0).path("family").asText("");
-                String given = patient.path("name").path(0).path("given").path(0).asText("");
+                String given =
+                        patient.path("name").path(0).path("given").path(0).asText("");
                 String dicomName = family + "^" + given;
 
                 // Procedure
@@ -205,21 +214,31 @@ public class RadiologyOrderWorklistProcessor implements Processor {
                 // entered-in-error means the payment check itself failed and should
                 // never be treated as a green light - both cases correctly skip here.
                 if (!isPaymentConfirmedViaTask(srId)) {
-                    log.debug("No payment Task found for ServiceRequest {} (patient {}, procedure '{}'), skipping worklist",
-                        srId, patientUuid, procedureDesc);
+                    log.debug(
+                            "No payment Task found for ServiceRequest {} (patient {}, procedure '{}'), skipping worklist",
+                            srId,
+                            patientUuid,
+                            procedureDesc);
                     continue;
                 }
 
                 // Birth date, sex and prescriber (UVL-EMR#890): optional, so a value that is missing
                 // or unreadable is left out of the entry and never blocks it.
-                String birthDate = WorklistFields.birthDate(patient.path("birthDate").asText(null));
+                String birthDate =
+                        WorklistFields.birthDate(patient.path("birthDate").asText(null));
                 String sex = WorklistFields.sex(patient.path("gender").asText(null));
                 String referringPhysician = referringPhysicianOf(sr);
 
                 try {
                     orthancWorklistHandler.createWorklistEntry(
-                        patientId, dicomName, accessionNumber, procedureDesc, modality,
-                        birthDate, sex, referringPhysician);
+                            patientId,
+                            dicomName,
+                            accessionNumber,
+                            procedureDesc,
+                            modality,
+                            birthDate,
+                            sex,
+                            referringPhysician);
                     processedRadiologyOrderRepository.save(srId, accessionNumber);
                     count++;
                 } catch (Exception e) {
@@ -250,12 +269,15 @@ public class RadiologyOrderWorklistProcessor implements Processor {
         if (reference.startsWith("Practitioner/") && reference.length() > "Practitioner/".length()) {
             JsonNode practitioner = fetchFhir(openmrsBaseUrl + "/ws/fhir2/R4/" + reference);
             if (practitioner == null) {
-                log.warn("Could not read {} for the referring physician of ServiceRequest {}, "
-                    + "using the requester's display name if any", reference, serviceRequest.path("id").asText(""));
+                log.warn(
+                        "Could not read {} for the referring physician of ServiceRequest {}, "
+                                + "using the requester's display name if any",
+                        reference,
+                        serviceRequest.path("id").asText(""));
             } else {
                 String name = WorklistFields.personName(
-                    practitioner.path("name").path(0).path("family").asText(""),
-                    practitioner.path("name").path(0).path("given").path(0).asText(""));
+                        practitioner.path("name").path(0).path("family").asText(""),
+                        practitioner.path("name").path(0).path("given").path(0).asText(""));
                 if (name != null) {
                     return name;
                 }
@@ -285,8 +307,8 @@ public class RadiologyOrderWorklistProcessor implements Processor {
         Map<String, JsonNode> found = new LinkedHashMap<>();
         for (int from = 0; from < uuids.size(); from += CODES_PER_SEARCH) {
             String codes = String.join(",", uuids.subList(from, Math.min(from + CODES_PER_SEARCH, uuids.size())));
-            String url = openmrsBaseUrl + "/ws/fhir2/R4/ServiceRequest"
-                + "?code=" + codes + "&_lastUpdated=gt" + since + "&_count=" + PAGE_SIZE;
+            String url = openmrsBaseUrl + "/ws/fhir2/R4/ServiceRequest" + "?code=" + codes + "&_lastUpdated=gt" + since
+                    + "&_count=" + PAGE_SIZE;
             for (JsonNode entry : fetchAllPages(url)) {
                 String id = entry.path("resource").path("id").asText("");
                 found.putIfAbsent(id.isEmpty() ? "#" + found.size() : id, entry);
@@ -321,13 +343,19 @@ public class RadiologyOrderWorklistProcessor implements Processor {
             }
             String nextUrl = rebaseOnOpenmrs(next);
             if (!visited.add(nextUrl)) {
-                log.warn("FHIR next link {} repeats a page already read - stopping after {} pages, {} entries",
-                    nextUrl, pages, entries.size());
+                log.warn(
+                        "FHIR next link {} repeats a page already read - stopping after {} pages, {} entries",
+                        nextUrl,
+                        pages,
+                        entries.size());
                 break;
             }
             if (pages >= MAX_PAGES) {
-                log.warn("Stopped after {} FHIR pages ({} entries) with more still to read - "
-                    + "orders on the unread pages wait for a later poll", pages, entries.size());
+                log.warn(
+                        "Stopped after {} FHIR pages ({} entries) with more still to read - "
+                                + "orders on the unread pages wait for a later poll",
+                        pages,
+                        entries.size());
                 break;
             }
             bundle = fetchPage(nextUrl);
@@ -402,8 +430,10 @@ public class RadiologyOrderWorklistProcessor implements Processor {
             if (referencesServiceRequest(task, serviceRequestId)) {
                 return true;
             }
-            log.debug("Ignoring accepted Task {} - it is not based on ServiceRequest {}",
-                task.path("id").asText(""), serviceRequestId);
+            log.debug(
+                    "Ignoring accepted Task {} - it is not based on ServiceRequest {}",
+                    task.path("id").asText(""),
+                    serviceRequestId);
         }
         return false;
     }
@@ -438,9 +468,9 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     private JsonNode fetchPage(String url) {
         try {
             Request request = new Request.Builder()
-                .url(url)
-                .header("Authorization", basicAuthorization())
-                .build();
+                    .url(url)
+                    .header("Authorization", basicAuthorization())
+                    .build();
             try (Response response = httpClient.newCall(request).execute()) {
                 if (!response.isSuccessful()) {
                     throw new java.io.IOException("HTTP " + response.code());
@@ -453,8 +483,8 @@ public class RadiologyOrderWorklistProcessor implements Processor {
             while (root.getCause() != null && root.getCause() != root) {
                 root = root.getCause();
             }
-            throw new OrderSearchException(root.getClass().getSimpleName()
-                + (root.getMessage() == null ? "" : ": " + root.getMessage()), e);
+            throw new OrderSearchException(
+                    root.getClass().getSimpleName() + (root.getMessage() == null ? "" : ": " + root.getMessage()), e);
         }
     }
 
@@ -465,15 +495,16 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     /** Applies the configured read timeout; {@value #DEFAULT_READ_TIMEOUT_SECONDS} s unless set. */
     @Value("${openmrs.fhir.read.timeout.seconds:" + DEFAULT_READ_TIMEOUT_SECONDS + "}")
     void setReadTimeoutSeconds(long seconds) {
-        httpClient = httpClient.newBuilder().readTimeout(seconds, TimeUnit.SECONDS).build();
+        httpClient =
+                httpClient.newBuilder().readTimeout(seconds, TimeUnit.SECONDS).build();
     }
 
     private JsonNode fetchFhir(String url) {
         try {
             Request request = new Request.Builder()
-                .url(url)
-                .header("Authorization", basicAuthorization())
-                .build();
+                    .url(url)
+                    .header("Authorization", basicAuthorization())
+                    .build();
             try (Response response = httpClient.newCall(request).execute()) {
                 if (!response.isSuccessful()) return null;
                 return mapper.readTree(response.body().string());

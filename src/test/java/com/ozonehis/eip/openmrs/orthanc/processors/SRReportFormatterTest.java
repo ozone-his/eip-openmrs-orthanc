@@ -54,8 +54,10 @@ class SRReportFormatterTest {
     void shouldAppendTheAuthorWhenKnown() {
         assertEquals(
                 "Report: Chest PA \u2014 Lungs clear (Length 81.5 mm). Reported by: Aline Nelly DUSABE.",
-                SRReportFormatter.withAuthor("Report: Chest PA \u2014 Lungs clear (Length 81.5 mm).", "Aline Nelly DUSABE"));
-        assertEquals("Report: Chest PA. Reported by: Jane Roe.", SRReportFormatter.withAuthor("Report: Chest PA", "Jane Roe"));
+                SRReportFormatter.withAuthor(
+                        "Report: Chest PA \u2014 Lungs clear (Length 81.5 mm).", "Aline Nelly DUSABE"));
+        assertEquals(
+                "Report: Chest PA. Reported by: Jane Roe.", SRReportFormatter.withAuthor("Report: Chest PA", "Jane Roe"));
         assertEquals("Report: Chest PA", SRReportFormatter.withAuthor("Report: Chest PA", null));
     }
 }

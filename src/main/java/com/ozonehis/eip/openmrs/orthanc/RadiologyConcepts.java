@@ -254,7 +254,9 @@ public class RadiologyConcepts {
                         loaded);
                 for (String member : loaded) {
                     if (!MODALITY_BY_CONCEPT.containsKey(member)) {
-                        log.info("Concept set member {} has no mapped modality - it is guessed from the order name", member);
+                        log.info(
+                                "Concept set member {} has no mapped modality - it is guessed from the order name",
+                                member);
                     }
                 }
             }
@@ -360,8 +362,11 @@ public class RadiologyConcepts {
         }
         String modality = configured.trim().toUpperCase(Locale.ROOT);
         if (!CODE_STRING.matcher(modality).matches()) {
-            log.warn("{} is not a DICOM modality code ('{}') - IGNORING it, X-rays are scheduled as {}",
-                    XRAY_MODALITY_PROPERTY, configured, DEFAULT_XRAY_MODALITY);
+            log.warn(
+                    "{} is not a DICOM modality code ('{}') - IGNORING it, X-rays are scheduled as {}",
+                    XRAY_MODALITY_PROPERTY,
+                    configured,
+                    DEFAULT_XRAY_MODALITY);
             return DEFAULT_XRAY_MODALITY;
         }
         log.info("{} set - X-rays are scheduled as {}", XRAY_MODALITY_PROPERTY, modality);

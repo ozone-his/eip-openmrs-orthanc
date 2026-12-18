@@ -42,8 +42,8 @@ public class OpenmrsObsHandler {
         return results.getResults();
     }
 
-    public List<Attachment> getAllObsByConceptUUID(
-            ProducerTemplate producerTemplate, String conceptID) throws JsonProcessingException {
+    public List<Attachment> getAllObsByConceptUUID(ProducerTemplate producerTemplate, String conceptID)
+            throws JsonProcessingException {
         Map<String, Object> headers = new HashMap<>();
         headers.put(Constants.HEADER_OPENMRS_OBS_CONCEPT_UUID, conceptID);
         headers.put(Constants.CAMEL_HTTP_METHOD, Constants.GET);

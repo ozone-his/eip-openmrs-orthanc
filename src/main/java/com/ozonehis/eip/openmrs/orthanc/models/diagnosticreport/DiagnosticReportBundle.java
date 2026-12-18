@@ -9,12 +9,11 @@ package com.ozonehis.eip.openmrs.orthanc.models.diagnosticreport;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 @Data
 @NoArgsConstructor
@@ -32,9 +31,7 @@ public class DiagnosticReportBundle {
 
     public List<DiagnosticReportResource> getEntries() {
         if (entry == null) return Collections.emptyList();
-        return entry.stream()
-                .map(BundleEntry::getResource)
-                .collect(Collectors.toList());
+        return entry.stream().map(BundleEntry::getResource).collect(Collectors.toList());
     }
 
     @Data

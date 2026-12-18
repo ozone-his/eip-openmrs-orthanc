@@ -49,8 +49,8 @@ public class GetObsByConceptIDRoute extends RouteBuilder {
                 .setHeader(Constants.CAMEL_HTTP_METHOD, constant(Constants.GET))
                 .setHeader(Constants.CONTENT_TYPE, constant(Constants.APPLICATION_JSON))
                 .setHeader(Constants.AUTHORIZATION, method(openmrsConfig, "authHeader"))
-                .toD(openmrsConfig.getOpenmrsBaseUrl() + GET_OBS_ENDPOINT
-                        + "${header." + Constants.HEADER_OPENMRS_OBS_CONCEPT_UUID + "}")
+                .toD(openmrsConfig.getOpenmrsBaseUrl() + GET_OBS_ENDPOINT + "${header."
+                        + Constants.HEADER_OPENMRS_OBS_CONCEPT_UUID + "}")
                 .end();
         // spotless:on
     }

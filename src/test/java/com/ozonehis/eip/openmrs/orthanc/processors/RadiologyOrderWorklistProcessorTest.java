@@ -13,8 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -105,7 +103,13 @@ class RadiologyOrderWorklistProcessorTest {
                 exchange.close();
                 return;
             }
-            respond(exchange, pages != null ? pages.apply(1) : bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, srConcept, srText, srRequester)}, null));
+            respond(
+                    exchange,
+                    pages != null
+                            ? pages.apply(1)
+                            : bundleOf(
+                                    new String[] {serviceRequest(SERVICE_REQUEST_ID, srConcept, srText, srRequester)},
+                                    null));
         });
         // Where a next link leads once rebased: /ws/fhir2/R4?_getpages=...&_getpagesoffset=<n*100>
         server.createContext("/openmrs/ws/fhir2/R4", exchange -> {
@@ -139,7 +143,9 @@ class RadiologyOrderWorklistProcessorTest {
         orthancWorklistHandler = mock(OrthancWorklistHandler.class);
         processor = new RadiologyOrderWorklistProcessor();
         ReflectionTestUtils.setField(
-                processor, "openmrsBaseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/openmrs");
+                processor,
+                "openmrsBaseUrl",
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/openmrs");
         ReflectionTestUtils.setField(processor, "openmrsUsername", "admin");
         ReflectionTestUtils.setField(processor, "openmrsPassword", "secret");
         ReflectionTestUtils.setField(processor, "radiologyConcepts", new RadiologyConcepts());
@@ -203,7 +209,8 @@ class RadiologyOrderWorklistProcessorTest {
         // Page 2 links back to itself: read once, then stop - and its X-ray is still scheduled.
         pages = page -> page == 1
                 ? labPage(page, FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=100&_count=100")
-                : bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
+                : bundleOf(
+                        new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
                         FOREIGN_BASE + "?_getpages=abc&_getpagesoffset=100&_count=100");
         taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
 
@@ -224,7 +231,8 @@ class RadiologyOrderWorklistProcessorTest {
 
         assertEquals(RadiologyOrderWorklistProcessor.MAX_PAGES - 1, pageQueries.size());
         verify(orthancWorklistHandler, never())
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
     }
 
     @Test
@@ -232,7 +240,8 @@ class RadiologyOrderWorklistProcessorTest {
         // The X-ray is on page 1; page 2 is a 404. The search failed: nothing is examined, so no
         // order is judged against a partial answer, and the poll ends without an exception.
         useOneSearch();
-        pages = page -> bundleOf(new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
+        pages = page -> bundleOf(
+                new String[] {serviceRequest(SERVICE_REQUEST_ID, RX01, "Chest X-ray")},
                 "http://127.0.0.1:1/openmrs/ws/fhir2/R4/Nowhere?_getpages=gone");
         server.createContext("/openmrs/ws/fhir2/R4/Nowhere", exchange -> {
             exchange.sendResponseHeaders(404, -1);
@@ -244,7 +253,8 @@ class RadiologyOrderWorklistProcessorTest {
 
         assertEquals(List.of(), taskQueries);
         verify(orthancWorklistHandler, never())
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
     }
 
     @Test
@@ -259,7 +269,8 @@ class RadiologyOrderWorklistProcessorTest {
         // and the poll itself neither throws nor schedules anything
         processor.process(null);
         verify(orthancWorklistHandler, never())
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
     }
 
     @Test
@@ -272,9 +283,12 @@ class RadiologyOrderWorklistProcessorTest {
         assertEquals(2, searchQueries.size());
         List<String> asked = new ArrayList<>();
         for (String query : searchQueries) {
-            assertTrue(query.matches("code=[0-9a-f,-]+&_lastUpdated=gt\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ&_count=100"),
+            assertTrue(
+                    query.matches(
+                            "code=[0-9a-f,-]+&_lastUpdated=gt\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ&_count=100"),
                     query);
-            String[] codes = query.substring("code=".length(), query.indexOf('&')).split(",");
+            String[] codes =
+                    query.substring("code=".length(), query.indexOf('&')).split(",");
             assertTrue(codes.length <= RadiologyOrderWorklistProcessor.CODES_PER_SEARCH);
             asked.addAll(List.of(codes));
             String since = query.replaceAll(".*_lastUpdated=gt([^&]+)&.*", "$1");
@@ -308,11 +322,15 @@ class RadiologyOrderWorklistProcessorTest {
     void shouldRebaseNextLinksOntoTheOpenmrsBaseUrl() {
         String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/openmrs";
 
-        assertEquals(base + "/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100",
-                processor.rebaseOnOpenmrs("https://emr.example.org/openmrs/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100"));
-        assertEquals(base + "/ws/fhir2/R4?_getpages=abc",
+        assertEquals(
+                base + "/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100",
+                processor.rebaseOnOpenmrs(
+                        "https://emr.example.org/openmrs/ws/fhir2/R4?_getpages=abc&_getpagesoffset=100"));
+        assertEquals(
+                base + "/ws/fhir2/R4?_getpages=abc",
                 processor.rebaseOnOpenmrs("http://openmrs:8080/openmrs/ws/fhir2/R4?_getpages=abc"));
-        assertEquals(base + "/ws/fhir2/R4?_getpages=abc", processor.rebaseOnOpenmrs("/openmrs/ws/fhir2/R4?_getpages=abc"));
+        assertEquals(
+                base + "/ws/fhir2/R4?_getpages=abc", processor.rebaseOnOpenmrs("/openmrs/ws/fhir2/R4?_getpages=abc"));
         assertEquals(base + "/ws/fhir2/R4?_getpages=abc", processor.rebaseOnOpenmrs("?_getpages=abc"));
     }
 
@@ -323,7 +341,8 @@ class RadiologyOrderWorklistProcessorTest {
         processor.process(null);
 
         verify(orthancWorklistHandler, never())
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
     }
 
     @Test
@@ -336,22 +355,38 @@ class RadiologyOrderWorklistProcessorTest {
         processor.process(null);
 
         verify(orthancWorklistHandler)
-                .createWorklistEntry(anyString(), anyString(), anyString(), eq("Échographie abdominale"), eq("US"), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(),
+                        anyString(),
+                        anyString(),
+                        eq("Échographie abdominale"),
+                        eq("US"),
+                        any(),
+                        any(),
+                        any());
     }
 
     // ---- UVL-EMR#890: birth date, sex and prescriber on the worklist entry ----
 
     private void assertEntry(String name, String birthDate, String sex, String physician) throws Exception {
-        verify(orthancWorklistHandler).createWorklistEntry(
-                eq("ID-0001"), eq(name), eq("5F0C9B522C8E"), eq("Chest X-ray"), eq("DX"),
-                eq(birthDate), eq(sex), eq(physician));
+        verify(orthancWorklistHandler)
+                .createWorklistEntry(
+                        eq("ID-0001"),
+                        eq(name),
+                        eq("5F0C9B522C8E"),
+                        eq("Chest X-ray"),
+                        eq("DX"),
+                        eq(birthDate),
+                        eq(sex),
+                        eq(physician));
     }
 
     @Test
     void shouldSendAFullBirthDateTheSexAndThePractitionersName() throws Exception {
         patientExtras = "\"birthDate\":\"1984-03-07\",\"gender\":\"female\",";
         srRequester = "\"requester\":{\"reference\":\"Practitioner/p-1\",\"display\":\"Ignored Display\"},";
-        practitioner = "{\"resourceType\":\"Practitioner\",\"name\":[{\"family\":\"Roe\",\"given\":[\"Richard\"]}]}";
+        practitioner =
+                "{\"resourceType\":\"Practitioner\",\"name\":[{\"family\":\"Roe\",\"given\":[\"Richard\"]}]}";
         taskBundle = bundleOf(acceptedTask("t-mine", SERVICE_REQUEST_ID));
 
         processor.process(null);
@@ -430,11 +465,11 @@ class RadiologyOrderWorklistProcessorTest {
         processor.process(null);
 
         verify(orthancWorklistHandler, never())
-                .createWorklistEntry(anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+                .createWorklistEntry(
+                        anyString(), anyString(), anyString(), anyString(), anyString(), any(), any(), any());
     }
 
-    private static void respond(com.sun.net.httpserver.HttpExchange exchange, String json)
-            throws java.io.IOException {
+    private static void respond(com.sun.net.httpserver.HttpExchange exchange, String json) throws java.io.IOException {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
         exchange.sendResponseHeaders(200, body.length);
@@ -487,8 +522,10 @@ class RadiologyOrderWorklistProcessorTest {
             }
             entries.append("{\"resource\":").append(resource).append('}');
         }
-        String link = next == null ? "" : "\"link\":[{\"relation\":\"self\",\"url\":\"" + FOREIGN_BASE
-                + "/ServiceRequest\"},{\"relation\":\"next\",\"url\":\"" + next + "\"}],";
+        String link = next == null
+                ? ""
+                : "\"link\":[{\"relation\":\"self\",\"url\":\"" + FOREIGN_BASE
+                        + "/ServiceRequest\"},{\"relation\":\"next\",\"url\":\"" + next + "\"}],";
         return "{\"resourceType\":\"Bundle\",\"type\":\"searchset\"," + link + "\"entry\":[" + entries + "]}";
     }
 }

@@ -7,13 +7,12 @@
  */
 package com.ozonehis.eip.openmrs.orthanc.repository;
 
+import jakarta.annotation.PostConstruct;
+import javax.sql.DataSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-
-import jakarta.annotation.PostConstruct;
-import javax.sql.DataSource;
 
 /**
  * Tracks which radiology ServiceRequests have already had an Orthanc
@@ -42,34 +41,32 @@ public class ProcessedRadiologyOrderRepository {
     @PostConstruct
     public void createTableIfNotExists() {
         jdbcTemplate.execute(
-            "CREATE TABLE IF NOT EXISTS eip_processed_radiology_order (" +
-            "  id INT AUTO_INCREMENT PRIMARY KEY," +
-            "  service_request_id VARCHAR(38) NOT NULL UNIQUE," +
-            "  accession_number VARCHAR(32)," +
-            "  created_at DATETIME DEFAULT CURRENT_TIMESTAMP" +
-            ")"
-        );
+                "CREATE TABLE IF NOT EXISTS eip_processed_radiology_order (" + "  id INT AUTO_INCREMENT PRIMARY KEY,"
+                        + "  service_request_id VARCHAR(38) NOT NULL UNIQUE,"
+                        + "  accession_number VARCHAR(32),"
+                        + "  created_at DATETIME DEFAULT CURRENT_TIMESTAMP"
+                        + ")");
         log.info("eip_processed_radiology_order table ready");
     }
 
     public boolean exists(String serviceRequestId) {
         Integer count = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM eip_processed_radiology_order WHERE service_request_id = ?",
-            Integer.class, serviceRequestId);
+                "SELECT COUNT(*) FROM eip_processed_radiology_order WHERE service_request_id = ?",
+                Integer.class,
+                serviceRequestId);
         return count != null && count > 0;
     }
 
     public void save(String serviceRequestId, String accessionNumber) {
         jdbcTemplate.update(
-            "INSERT IGNORE INTO eip_processed_radiology_order (service_request_id, accession_number) VALUES (?, ?)",
-            serviceRequestId, accessionNumber);
+                "INSERT IGNORE INTO eip_processed_radiology_order (service_request_id, accession_number) VALUES (?, ?)",
+                serviceRequestId,
+                accessionNumber);
         log.info("Saved processed radiology order {} (accession {})", serviceRequestId, accessionNumber);
     }
 
     public void delete(String serviceRequestId) {
-        jdbcTemplate.update(
-            "DELETE FROM eip_processed_radiology_order WHERE service_request_id = ?",
-            serviceRequestId);
+        jdbcTemplate.update("DELETE FROM eip_processed_radiology_order WHERE service_request_id = ?", serviceRequestId);
         log.info("Deleted processed radiology order {}", serviceRequestId);
     }
 }

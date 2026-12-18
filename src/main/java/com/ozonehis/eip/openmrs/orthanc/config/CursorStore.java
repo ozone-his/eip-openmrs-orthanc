@@ -7,8 +7,8 @@
  */
 package com.ozonehis.eip.openmrs.orthanc.config;
 
-import org.springframework.stereotype.Component;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.stereotype.Component;
 
 @Component
 public class CursorStore {

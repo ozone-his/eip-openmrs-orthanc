@@ -7,13 +7,12 @@
  */
 package com.ozonehis.eip.openmrs.orthanc.repository;
 
+import jakarta.annotation.PostConstruct;
+import javax.sql.DataSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-
-import jakarta.annotation.PostConstruct;
-import javax.sql.DataSource;
 
 /**
  * Tracks which SR (Structured Report) DICOM instances have already been
@@ -38,26 +37,24 @@ public class ProcessedSRRepository {
     @PostConstruct
     public void createTableIfNotExists() {
         jdbcTemplate.execute(
-            "CREATE TABLE IF NOT EXISTS eip_processed_sr_instance (" +
-            "  id INT AUTO_INCREMENT PRIMARY KEY," +
-            "  orthanc_instance_id VARCHAR(255) NOT NULL UNIQUE," +
-            "  created_at DATETIME DEFAULT CURRENT_TIMESTAMP" +
-            ")"
-        );
+                "CREATE TABLE IF NOT EXISTS eip_processed_sr_instance (" + "  id INT AUTO_INCREMENT PRIMARY KEY,"
+                        + "  orthanc_instance_id VARCHAR(255) NOT NULL UNIQUE,"
+                        + "  created_at DATETIME DEFAULT CURRENT_TIMESTAMP"
+                        + ")");
         log.info("eip_processed_sr_instance table ready");
     }
 
     public boolean exists(String orthancInstanceId) {
         Integer count = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM eip_processed_sr_instance WHERE orthanc_instance_id = ?",
-            Integer.class, orthancInstanceId);
+                "SELECT COUNT(*) FROM eip_processed_sr_instance WHERE orthanc_instance_id = ?",
+                Integer.class,
+                orthancInstanceId);
         return count != null && count > 0;
     }
 
     public void save(String orthancInstanceId) {
         jdbcTemplate.update(
-            "INSERT IGNORE INTO eip_processed_sr_instance (orthanc_instance_id) VALUES (?)",
-            orthancInstanceId);
+                "INSERT IGNORE INTO eip_processed_sr_instance (orthanc_instance_id) VALUES (?)", orthancInstanceId);
         log.info("Marked SR instance {} as processed", orthancInstanceId);
     }
 }

@@ -12,6 +12,10 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ozonehis.eip.openmrs.orthanc.config.OrthancConfig;
 import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -21,11 +25,6 @@ import okhttp3.Response;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.io.IOException;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Component
@@ -81,11 +80,10 @@ public class OrthancWorklistHandler {
      * <p>So Orthanc itself is asked first. The repository row stays as the cheap path; this is the
      * check that actually holds when it is wrong.
      */
-    public String createWorklistEntry(String patientId, String patientName,
-                                       String accessionNumber, String procedureDesc,
-                                       String modality) throws IOException {
-        return createWorklistEntry(patientId, patientName, accessionNumber, procedureDesc, modality,
-            null, null, null);
+    public String createWorklistEntry(
+            String patientId, String patientName, String accessionNumber, String procedureDesc, String modality)
+            throws IOException {
+        return createWorklistEntry(patientId, patientName, accessionNumber, procedureDesc, modality, null, null, null);
     }
 
     /**
@@ -95,14 +93,22 @@ public class OrthancWorklistHandler {
      * M/F/O, PN Family^Given, see {@link WorklistFields}); a null or blank one is left out of the
      * entry rather than sent empty.
      */
-    public String createWorklistEntry(String patientId, String patientName,
-                                       String accessionNumber, String procedureDesc,
-                                       String modality, String birthDate, String sex,
-                                       String referringPhysician) throws IOException {
+    public String createWorklistEntry(
+            String patientId,
+            String patientName,
+            String accessionNumber,
+            String procedureDesc,
+            String modality,
+            String birthDate,
+            String sex,
+            String referringPhysician)
+            throws IOException {
         String existingId = findWorklistEntryByAccession(accessionNumber);
         if (existingId != null) {
-            log.info("Worklist entry already exists for accession {} ({}), not creating a duplicate",
-                accessionNumber, existingId);
+            log.info(
+                    "Worklist entry already exists for accession {} ({}), not creating a duplicate",
+                    accessionNumber,
+                    existingId);
             return existingId;
         }
 
@@ -137,12 +143,10 @@ public class OrthancWorklistHandler {
         String token = orthancTokenProvider.getToken();
 
         Request request = new Request.Builder()
-            .url(url)
-            .header("token", token)
-            .post(RequestBody.create(
-                mapper.writeValueAsString(payload),
-                MediaType.parse("application/json")))
-            .build();
+                .url(url)
+                .header("token", token)
+                .post(RequestBody.create(mapper.writeValueAsString(payload), MediaType.parse("application/json")))
+                .build();
 
         try (Response response = httpClient.newCall(request).execute()) {
             String body = response.body().string();
@@ -150,8 +154,7 @@ public class OrthancWorklistHandler {
                 throw new IOException("Failed to create Orthanc worklist: " + body);
             }
             String id = mapper.readTree(body).path("ID").asText();
-            log.info("Created Orthanc worklist entry {} for patient {} accession {}",
-                id, patientId, accessionNumber);
+            log.info("Created Orthanc worklist entry {} for patient {} accession {}", id, patientId, accessionNumber);
             return id;
         }
     }
@@ -181,23 +184,24 @@ public class OrthancWorklistHandler {
             return null;
         }
         Request request = new Request.Builder()
-            .url(orthancConfig.getOrthancBaseUrl() + "/worklists")
-            .header("token", orthancTokenProvider.getToken())
-            .build();
+                .url(orthancConfig.getOrthancBaseUrl() + "/worklists")
+                .header("token", orthancTokenProvider.getToken())
+                .build();
         try (Response response = httpClient.newCall(request).execute()) {
             if (!response.isSuccessful()) {
-                log.warn("Could not list Orthanc worklists ({}), proceeding without a duplicate check",
-                    response.code());
+                log.warn(
+                        "Could not list Orthanc worklists ({}), proceeding without a duplicate check", response.code());
                 return null;
             }
-            for (com.fasterxml.jackson.databind.JsonNode entry : mapper.readTree(response.body().string())) {
-                if (accessionNumber.equals(entry.path("Tags").path("AccessionNumber").asText(""))) {
+            for (com.fasterxml.jackson.databind.JsonNode entry :
+                    mapper.readTree(response.body().string())) {
+                if (accessionNumber.equals(
+                        entry.path("Tags").path("AccessionNumber").asText(""))) {
                     return entry.path("ID").asText(null);
                 }
             }
         } catch (IOException e) {
-            log.warn("Could not list Orthanc worklists ({}), proceeding without a duplicate check",
-                e.getMessage());
+            log.warn("Could not list Orthanc worklists ({}), proceeding without a duplicate check", e.getMessage());
         }
         return null;
     }

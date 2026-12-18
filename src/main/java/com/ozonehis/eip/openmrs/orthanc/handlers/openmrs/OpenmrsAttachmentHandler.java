@@ -38,10 +38,13 @@ public class OpenmrsAttachmentHandler {
     private OpenmrsRestDeleteHelper deleteHelper;
 
     // TODO: Use Apache Camel Route instead of okhttp3 (Error: payload content too big)
-    public void saveAttachment(byte[] binaryData, String patientID, String studyID, String orthancInternalId) throws IOException {
+    public void saveAttachment(byte[] binaryData, String patientID, String studyID, String orthancInternalId)
+            throws IOException {
         MultipartBody requestBody = new MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("fileCaption", String.format(ORTHANC_VIEWER_BASE_URL, orthancPublicUrl, studyID, orthancInternalId))
+                .addFormDataPart(
+                        "fileCaption",
+                        String.format(ORTHANC_VIEWER_BASE_URL, orthancPublicUrl, studyID, orthancInternalId))
                 .addFormDataPart("patient", patientID)
                 .addFormDataPart(
                         "file", "radiology-image.png", RequestBody.create(binaryData, MediaType.parse("image/png")))

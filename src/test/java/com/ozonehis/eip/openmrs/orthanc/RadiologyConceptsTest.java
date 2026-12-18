@@ -62,17 +62,28 @@ class RadiologyConceptsTest {
 
     /** The 22 body-part X-rays added for M3, each with its own Odoo product (UVL-EMR#212). */
     private static final Set<String> M3_XRAYS = new LinkedHashSet<>(Arrays.asList(
-            "dac7eb20-d3af-4097-a399-2b1a9f3e0ae4", "e6d7bca3-cb2f-4926-bfbc-f89e90d573cd",
-            "97589f4b-8bf9-4342-b24f-605d359ce932", "e309ea51-86cd-4a83-883b-d5f8654e6627",
-            ANKLE, "245e29a4-82de-4662-b176-92c768e49118",
-            "c82d4492-308d-455d-9bf9-360c3a086743", "3765eebc-1324-4555-99c8-2b9324d5a185",
-            "c9f0148b-362a-4b11-9bc3-8c3428a9bbb4", "1bd135e8-d15c-45b4-9bc2-a232f5358912",
-            "1407617f-d79a-43a5-868b-7dedcd2c560f", "bb1b2daf-584c-4bb6-8de2-aa678c7231fa",
-            "ba2a2d62-8220-45a7-9302-9092c48a363d", "c95e8fa1-b395-4042-9513-d8f33fb81a05",
-            "41d7e98f-d485-4d27-81fc-70d44e9d6e1d", "1cb9c9f6-d3ad-42db-b38e-9cefa0b258fe",
-            "740f0b00-3c24-4c86-b95b-b5c6a7208625", "bdd5be47-fc95-4ae3-9319-a8283eeead6a",
-            "e4b471d9-81d6-48c4-8b97-20fdeeeac280", "30cdefe7-775b-4302-b165-f2540fa207da",
-            "0c6e5f9a-75cf-444c-9415-6c2ac870392c", "bc52d033-8df5-466b-abf9-e0679b42c043"));
+            "dac7eb20-d3af-4097-a399-2b1a9f3e0ae4",
+            "e6d7bca3-cb2f-4926-bfbc-f89e90d573cd",
+            "97589f4b-8bf9-4342-b24f-605d359ce932",
+            "e309ea51-86cd-4a83-883b-d5f8654e6627",
+            ANKLE,
+            "245e29a4-82de-4662-b176-92c768e49118",
+            "c82d4492-308d-455d-9bf9-360c3a086743",
+            "3765eebc-1324-4555-99c8-2b9324d5a185",
+            "c9f0148b-362a-4b11-9bc3-8c3428a9bbb4",
+            "1bd135e8-d15c-45b4-9bc2-a232f5358912",
+            "1407617f-d79a-43a5-868b-7dedcd2c560f",
+            "bb1b2daf-584c-4bb6-8de2-aa678c7231fa",
+            "ba2a2d62-8220-45a7-9302-9092c48a363d",
+            "c95e8fa1-b395-4042-9513-d8f33fb81a05",
+            "41d7e98f-d485-4d27-81fc-70d44e9d6e1d",
+            "1cb9c9f6-d3ad-42db-b38e-9cefa0b258fe",
+            "740f0b00-3c24-4c86-b95b-b5c6a7208625",
+            "bdd5be47-fc95-4ae3-9319-a8283eeead6a",
+            "e4b471d9-81d6-48c4-8b97-20fdeeeac280",
+            "30cdefe7-775b-4302-b165-f2540fa207da",
+            "0c6e5f9a-75cf-444c-9415-6c2ac870392c",
+            "bc52d033-8df5-466b-abf9-e0679b42c043"));
 
     /** The first UVL X-ray concepts, retired in OpenMRS but in the 530c314 default list that sites run. */
     private static final Set<String> RETIRED_D0B5D4A0 = new LinkedHashSet<>(Arrays.asList(
@@ -206,7 +217,8 @@ class RadiologyConceptsTest {
     @Test
     void theEnvironmentVariableRadiologyConceptUuidsResolvesTheProperty() {
         // How the value reaches the container: compose sets RADIOLOGY_CONCEPT_UUIDS, and Spring's
-        // environment lookup maps it onto radiology.concept.uuids, which EIPAppConfig reads. eip-odoo-openmrs reads the same variable.
+        // environment lookup maps it onto radiology.concept.uuids, which EIPAppConfig reads. eip-odoo-openmrs reads the
+        // same variable.
         StandardEnvironment environment = new StandardEnvironment();
         environment
                 .getPropertySources()
@@ -405,7 +417,8 @@ class RadiologyConceptsTest {
     @Test
     void aSetUuidThatIsNotAUuidIsIgnored() {
         FakeSet set = new FakeSet().then(setOf(OTHER));
-        RadiologyConcepts concepts = new RadiologyConcepts(null, null, "Imaging procedures", set, Duration.ofMinutes(10), clock);
+        RadiologyConcepts concepts =
+                new RadiologyConcepts(null, null, "Imaging procedures", set, Duration.ofMinutes(10), clock);
 
         assertEquals(DEFAULT_SINCE_304, concepts.getUuids());
         assertTrue(set.calls.isEmpty());

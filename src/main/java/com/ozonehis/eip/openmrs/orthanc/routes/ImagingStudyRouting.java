@@ -8,13 +8,13 @@
 package com.ozonehis.eip.openmrs.orthanc.routes;
 
 import com.ozonehis.eip.openmrs.orthanc.Constants;
-import com.ozonehis.eip.openmrs.orthanc.converters.ResourceConverter;
-import com.ozonehis.eip.openmrs.orthanc.processors.OrphanedStudyCleanupProcessor;
-import com.ozonehis.eip.openmrs.orthanc.processors.ImagingSRProcessor;
-import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
 import com.ozonehis.eip.openmrs.orthanc.config.CursorStore;
-import com.ozonehis.eip.openmrs.orthanc.processors.RadiologyOrderWorklistProcessor;
+import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
+import com.ozonehis.eip.openmrs.orthanc.converters.ResourceConverter;
+import com.ozonehis.eip.openmrs.orthanc.processors.ImagingSRProcessor;
 import com.ozonehis.eip.openmrs.orthanc.processors.ImagingStudyProcessor;
+import com.ozonehis.eip.openmrs.orthanc.processors.OrphanedStudyCleanupProcessor;
+import com.ozonehis.eip.openmrs.orthanc.processors.RadiologyOrderWorklistProcessor;
 import lombok.Setter;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.builder.RouteBuilder;
@@ -31,8 +31,10 @@ public class ImagingStudyRouting extends RouteBuilder {
 
     @Autowired
     private OrphanedStudyCleanupProcessor orphanedStudyCleanupProcessor;
+
     @Autowired
     private ImagingSRProcessor imagingSRProcessor;
+
     @Autowired
     private OrthancTokenProvider orthancTokenProvider;
 
@@ -157,11 +159,10 @@ public class ImagingStudyRouting extends RouteBuilder {
 
         // ── Radiology order → Orthanc worklist entry (timer-based polling) ──
         from("scheduler:radiology-order-poll?initialDelay=60000&delay=30000")
-            .routeId("radiology-order-to-orthanc-worklist")
-            .log(LoggingLevel.INFO, "Polling OpenMRS for new radiology orders...")
-            .process(radiologyOrderWorklistProcessor)
-            .log(LoggingLevel.INFO, "Radiology order polling complete.")
-            .end();
-
+                .routeId("radiology-order-to-orthanc-worklist")
+                .log(LoggingLevel.INFO, "Polling OpenMRS for new radiology orders...")
+                .process(radiologyOrderWorklistProcessor)
+                .log(LoggingLevel.INFO, "Radiology order polling complete.")
+                .end();
     }
 }

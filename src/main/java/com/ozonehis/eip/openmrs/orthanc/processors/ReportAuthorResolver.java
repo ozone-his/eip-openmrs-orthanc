@@ -89,13 +89,14 @@ public class ReportAuthorResolver {
             log.warn("Cannot derive the Keycloak admin URL from OAUTH_ACCESS_TOKEN_URL");
             return null;
         }
-        String usersUrl = tokenUrl.substring(0, realms) + "/admin" + tokenUrl.substring(realms, protocol)
-                + "/users/" + userId;
+        String usersUrl =
+                tokenUrl.substring(0, realms) + "/admin" + tokenUrl.substring(realms, protocol) + "/users/" + userId;
         JsonNode user = get(usersUrl, "Authorization", "Bearer " + orthancTokenProvider.getToken());
         if (user == null) {
             return null;
         }
-        String name = (user.path("firstName").asText("") + " " + user.path("lastName").asText("")).trim();
+        String name =
+                (user.path("firstName").asText("") + " " + user.path("lastName").asText("")).trim();
         return name.isEmpty() ? user.path("username").asText(null) : name;
     }
 

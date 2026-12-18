@@ -6,9 +6,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 package com.ozonehis.eip.openmrs.orthanc.processors;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.ozonehis.eip.openmrs.orthanc.Constants;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ozonehis.eip.openmrs.orthanc.Constants;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsAttachmentHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsDiagnosticReportHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsObsHandler;
@@ -36,6 +37,7 @@ import org.openmrs.eip.EIPException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
 @Slf4j
 @Setter
 @Getter
@@ -58,23 +60,31 @@ public class ImagingStudyProcessor implements Processor {
      * search per study per poll; an hour still brings an attachment back soon after a restore.
      */
     static final Duration ATTACHMENT_RECHECK_INTERVAL = Duration.ofHours(1);
+
     @Autowired
     private ProcessedStudyRepository processedStudyRepository;
+
     @Value("${orthanc.publicUrl:${orthanc.baseUrl}}")
     private String orthancPublicUrl;
 
     @Value("${orthanc.baseUrl}")
     private String orthancBaseUrl;
+
     @Value("${eip.attachment.concept}")
     private String attachmentConceptId;
+
     @Autowired
     private OpenmrsPatientHandler openmrsPatientHandler;
+
     @Autowired
     private OpenmrsDiagnosticReportHandler openmrsDiagnosticReportHandler;
+
     @Autowired
     private OrthancImagingStudyHandler orthancImagingStudyHandler;
+
     @Autowired
     private OpenmrsAttachmentHandler openmrsAttachmentHandler;
+
     @Autowired
     private OpenmrsObsHandler openmrsObsHandler;
 
@@ -82,6 +92,7 @@ public class ImagingStudyProcessor implements Processor {
 
     /** Processed studies whose attachment was last checked, and when. */
     private final Map<String, Instant> attachmentCheckedAt = new ConcurrentHashMap<>();
+
     @Override
     public void process(Exchange exchange) {
         try (ProducerTemplate producerTemplate = exchange.getContext().createProducerTemplate()) {
@@ -192,11 +203,14 @@ public class ImagingStudyProcessor implements Processor {
                 log.warn("Could not fetch series {} of study {}: {}", seriesID, study.id, e.getMessage());
                 continue;
             }
-            if (series == null || series.getInstances() == null || series.getInstances().isEmpty()) {
+            if (series == null
+                    || series.getInstances() == null
+                    || series.getInstances().isEmpty()) {
                 continue;
             }
             if (series.getMainDicomTags() != null
-                    && STRUCTURED_REPORT_MODALITY.equalsIgnoreCase(series.getMainDicomTags().getModality())) {
+                    && STRUCTURED_REPORT_MODALITY.equalsIgnoreCase(
+                            series.getMainDicomTags().getModality())) {
                 log.debug("Skipping Structured Report series {} of study {}", seriesID, study.id);
                 continue;
             }

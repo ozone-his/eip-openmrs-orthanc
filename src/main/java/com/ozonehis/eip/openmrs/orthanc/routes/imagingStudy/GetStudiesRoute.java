@@ -30,8 +30,7 @@ public class GetStudiesRoute extends RouteBuilder {
     @Autowired
     private OrthancTokenProvider orthancTokenProvider;
 
-    private static final String GET_IMAGING_STUDY_ENDPOINT =
-            "/studies?limit=100&expand&since=0";
+    private static final String GET_IMAGING_STUDY_ENDPOINT = "/studies?limit=100&expand&since=0";
 
     @Override
     public void configure() {

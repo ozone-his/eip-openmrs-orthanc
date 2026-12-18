@@ -11,23 +11,22 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ozonehis.eip.openmrs.orthanc.Constants;
 import com.ozonehis.eip.openmrs.orthanc.config.OpenmrsConfig;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.camel.ProducerTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import org.apache.camel.ProducerTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
@@ -64,25 +63,16 @@ public class OpenmrsDiagnosticReportHandler {
      * @return the new Observation's UUID, or null if OpenMRS returned none
      */
     public String saveResult(
-            ProducerTemplate producerTemplate,
-            String patientUUID,
-            String conceptUUID,
-            String value,
-            String obsDate) throws JsonProcessingException {
+            ProducerTemplate producerTemplate, String patientUUID, String conceptUUID, String value, String obsDate)
+            throws JsonProcessingException {
 
         String effectiveDate = obsDate != null && obsDate.length() == 8
                 ? obsDate.substring(0, 4) + "-" + obsDate.substring(4, 6) + "-" + obsDate.substring(6, 8)
                 : java.time.LocalDate.now().toString();
 
         String obsJson = String.format(
-                "{\"person\":\"%s\"," +
-                "\"concept\":\"%s\"," +
-                "\"value\":\"%s\"," +
-                "\"obsDatetime\":\"%s\"}",
-                patientUUID,
-                conceptUUID,
-                value.replace("\"", "\\\"").replace("\n", "\\n"),
-                effectiveDate);
+                "{\"person\":\"%s\"," + "\"concept\":\"%s\"," + "\"value\":\"%s\"," + "\"obsDatetime\":\"%s\"}",
+                patientUUID, conceptUUID, value.replace("\"", "\\\"").replace("\n", "\\n"), effectiveDate);
 
         String obsUUID = createObs(obsJson, patientUUID);
         if (obsUUID == null) {
@@ -122,11 +112,13 @@ public class OpenmrsDiagnosticReportHandler {
             String srText,
             String procedureConceptUuid,
             String orderUuid,
-            String srInstanceId) throws JsonProcessingException {
+            String srInstanceId)
+            throws JsonProcessingException {
 
         boolean hasOrder = orderUuid != null && !orderUuid.isEmpty();
         String observationConceptUuid = (procedureConceptUuid != null && !procedureConceptUuid.isEmpty())
-                ? procedureConceptUuid : Constants.GENERAL_PATIENT_NOTE_CONCEPT_UUID;
+                ? procedureConceptUuid
+                : Constants.GENERAL_PATIENT_NOTE_CONCEPT_UUID;
         String marker = SR_COMMENT_PREFIX + srInstanceId;
 
         String existingUUID = findObsByComment(patientUUID, observationConceptUuid, marker);
@@ -144,7 +136,9 @@ public class OpenmrsDiagnosticReportHandler {
         obs.put("value", srText);
         obs.put("comment", marker);
         // A few seconds back so a clock a little ahead of OpenMRS never trips "obs date in the future"
-        obs.put("obsDatetime", OBS_DATETIME.format(ZonedDateTime.now(ZoneOffset.UTC).minusSeconds(10)));
+        obs.put(
+                "obsDatetime",
+                OBS_DATETIME.format(ZonedDateTime.now(ZoneOffset.UTC).minusSeconds(10)));
         if (hasOrder) {
             obs.put("order", orderUuid);
             String encounterUuid = getOrderEncounterUuid(orderUuid);
@@ -154,8 +148,11 @@ public class OpenmrsDiagnosticReportHandler {
         }
 
         String resultUUID = createObs(new ObjectMapper().writeValueAsString(obs), patientUUID);
-        log.info("updateDiagnosticReportWithSR: recorded SR result {} for patient {} (order {})",
-                resultUUID, patientUUID, hasOrder ? orderUuid : "none");
+        log.info(
+                "updateDiagnosticReportWithSR: recorded SR result {} for patient {} (order {})",
+                resultUUID,
+                patientUUID,
+                hasOrder ? orderUuid : "none");
 
         if (hasOrder && resultUUID != null) {
             markOrderCompleted(orderUuid);
@@ -182,8 +179,8 @@ public class OpenmrsDiagnosticReportHandler {
             }
             return new ObjectMapper().readTree(body).path("uuid").asText(null);
         } catch (java.io.IOException e) {
-            throw new IllegalStateException("Could not create the report Observation for patient " + patientUUID
-                    + ": " + e.getMessage(), e);
+            throw new IllegalStateException(
+                    "Could not create the report Observation for patient " + patientUUID + ": " + e.getMessage(), e);
         }
     }
 
@@ -223,8 +220,11 @@ public class OpenmrsDiagnosticReportHandler {
                 log.warn("Could not read order {}: HTTP {}", orderUuid, response.code());
                 return null;
             }
-            String uuid = new ObjectMapper().readTree(response.body().string())
-                    .path("encounter").path("uuid").asText("");
+            String uuid = new ObjectMapper()
+                    .readTree(response.body().string())
+                    .path("encounter")
+                    .path("uuid")
+                    .asText("");
             return uuid.isEmpty() ? null : uuid;
         } catch (Exception e) {
             log.warn("Could not read the encounter of order {}: {}", orderUuid, e.getMessage());
