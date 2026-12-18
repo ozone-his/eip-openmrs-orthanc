@@ -9,7 +9,6 @@ package com.ozonehis.eip.openmrs.orthanc.handlers.openmrs;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ozonehis.eip.openmrs.orthanc.Constants;
 import com.ozonehis.eip.openmrs.orthanc.config.OpenmrsConfig;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
@@ -47,6 +46,10 @@ public class OpenmrsDiagnosticReportHandler {
     @Value("${openmrs.baseUrl}")
     private String openmrsBaseUrl;
 
+    /** Concept a report is filed under when its order cannot be found; see ImagingStudyProcessor. */
+    @Value("${eip.study.note.concept:}")
+    private String studyNoteConcept = "";
+
     /**
      * Creates a plain Observation carrying a result/note for a patient,
      * via OpenMRS's native REST API - the same simple pattern already
@@ -58,7 +61,7 @@ public class OpenmrsDiagnosticReportHandler {
      *
      * <p>Posted as UTF-8 through {@link #createObs}, like the SR report: the
      * Camel route used before sent the body in the HTTP component's default
-     * charset, which turns the accents of the French text into "?".
+     * charset, which turns accented letters into "?".
      *
      * @return the new Observation's UUID, or null if OpenMRS returned none
      */
@@ -92,17 +95,17 @@ public class OpenmrsDiagnosticReportHandler {
      * for the separate mechanism that now prevents duplicate processing of
      * the same SR instance). This goes straight to creating the result,
      * using the exact ordered procedure's concept when resolved via
-     * AccessionNumber, falling back to the generic note concept otherwise.
+     * AccessionNumber, falling back to the eip.study.note.concept otherwise.
      *
      * <p>When the order is known, the Observation is filed against that order
      * and its encounter, and the order's fulfiller status is set to COMPLETED,
-     * so the chart shows the report as the order's result and the order as done
-     * (UVL-EMR#427). The time is when the report reached OpenMRS, not midnight.
+     * so the chart shows the report as the order's result and the order as done.
+     * The time is when the report reached OpenMRS, not midnight.
      *
      * <p>The Observation's comment carries the SR instance id, and an existing
      * Observation with that comment is reused instead of creating another. The
-     * processed-SR table alone is not enough: on UAT the create returned 401
-     * although OpenMRS had saved the Observation, the SR was never marked
+     * processed-SR table alone is not enough: if the create answers with an error
+     * although OpenMRS has saved the Observation, the SR is never marked
      * processed, and the next start (the changes cursor is in memory) filed the
      * same report a second time.
      */
@@ -118,7 +121,13 @@ public class OpenmrsDiagnosticReportHandler {
         boolean hasOrder = orderUuid != null && !orderUuid.isEmpty();
         String observationConceptUuid = (procedureConceptUuid != null && !procedureConceptUuid.isEmpty())
                 ? procedureConceptUuid
-                : Constants.GENERAL_PATIENT_NOTE_CONCEPT_UUID;
+                : (studyNoteConcept == null ? "" : studyNoteConcept.trim());
+        if (observationConceptUuid.isEmpty()) {
+            log.warn(
+                    "SR {} matches no radiology order and eip.study.note.concept is not set - there is no concept to file the report under, it is not recorded",
+                    srInstanceId);
+            return null;
+        }
         String marker = SR_COMMENT_PREFIX + srInstanceId;
 
         String existingUUID = findObsByComment(patientUUID, observationConceptUuid, marker);
@@ -162,8 +171,8 @@ public class OpenmrsDiagnosticReportHandler {
 
     /**
      * Posted as UTF-8 bytes. The Camel route used before sent the body in the
-     * HTTP component's default charset, so on UAT an em dash was stored as "?",
-     * and so would every accented letter of a French report (UVL-EMR#427).
+     * HTTP component's default charset, so an em dash or an accented letter was
+     * stored as "?".
      */
     private String createObs(String obsJson, String patientUUID) {
         Request request = new Request.Builder()

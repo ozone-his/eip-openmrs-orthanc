@@ -166,9 +166,10 @@ class ImagingStudyProcessorTest extends BaseProcessorTest {
         verify(openmrsAttachmentHandler, times(0)).saveAttachment(any(), any(), any(), any());
     }
 
-    @Test
-    void shouldRecordTheStudyWithAFrenchNoteAndNoViewerLink() throws IOException {
-        // Setup
+    private static final String NOTE_CONCEPT = "c1d2e3f4-0001-4000-8000-000000000001";
+
+    /** Processes the fixture studies for a matching patient and returns the note text saved, if any. */
+    private String processAndCaptureTheNote(boolean expectNote) throws IOException {
         Patient patient = new Patient();
         patient.setId(PATIENT_ID);
         patient.setIdentifier(Collections.singletonList(new Identifier().setValue(PATIENT_IDENTIFIER)));
@@ -178,29 +179,62 @@ class ImagingStudyProcessorTest extends BaseProcessorTest {
 
         when(openmrsPatientHandler.getPatientByIdentifier(PATIENT_IDENTIFIER)).thenReturn(patient);
         when(orthancImagingStudyHandler.getSeriesByID(any(), any())).thenReturn(getSeries());
-        when(orthancImagingStudyHandler.fetchStudyBinaryData(any())).thenReturn(new byte[] {});
+        when(orthancImagingStudyHandler.fetchStudyBinaryData(any())).thenReturn(new byte[] {1});
         when(openmrsDiagnosticReportHandler.saveResult(any(), any(), any(), any(), any()))
                 .thenReturn(RESULT_UUID);
 
-        // Act
         imagingStudyProcessor.process(exchange);
 
-        // Assert
+        if (!expectNote) {
+            verify(openmrsDiagnosticReportHandler, never()).saveResult(any(), any(), any(), any(), any());
+            return null;
+        }
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
-        verify(openmrsDiagnosticReportHandler).saveResult(any(), eq(PATIENT_ID), any(), text.capture(), any());
-        assertEquals(
-                "\u00c9tude d'imagerie re\u00e7ue \u2013 ouvrir depuis la carte Imagerie (Pi\u00e8ces jointes).",
-                text.getValue());
-        assertFalse(text.getValue().contains("http"));
-        assertFalse(text.getValue().contains("stone-webviewer"));
-        // The Observation is still what the SR report and the orphan cleanup find the study by.
+        verify(openmrsDiagnosticReportHandler)
+                .saveResult(any(), eq(PATIENT_ID), eq(NOTE_CONCEPT), text.capture(), any());
+        return text.getValue();
+    }
+
+    @Test
+    void shouldWriteNoNoteByDefaultAndStillAttachAndTrackTheStudy() throws IOException {
+        assertEquals(null, processAndCaptureTheNote(false));
+
+        verify(openmrsAttachmentHandler, times(1)).saveAttachment(any(), any(), any(), any());
+        verify(processedStudyRepository).save(ORTHANC_STUDY_ID, PATIENT_ID, null);
+    }
+
+    @Test
+    void shouldRecordTheStudyWithTheDefaultNoteAndNoViewerLinkWhenANoteConceptIsSet() throws IOException {
+        imagingStudyProcessor.setStudyNoteConcept(NOTE_CONCEPT);
+
+        String text = processAndCaptureTheNote(true);
+
+        assertEquals("Imaging study received.", text);
+        assertFalse(text.contains("http"));
+        // The Observation is what the orphan cleanup later removes with the study.
         verify(processedStudyRepository).save(ORTHANC_STUDY_ID, PATIENT_ID, RESULT_UUID);
+    }
+
+    @Test
+    void shouldRecordTheStudyWithTheConfiguredNote() throws IOException {
+        imagingStudyProcessor.setStudyNoteConcept(NOTE_CONCEPT);
+        imagingStudyProcessor.setStudyReceivedNote("Images received, see the attachments.");
+
+        assertEquals("Images received, see the attachments.", processAndCaptureTheNote(true));
+    }
+
+    @Test
+    void shouldFallBackToTheDefaultNoteWhenTheConfiguredOneIsBlank() throws IOException {
+        imagingStudyProcessor.setStudyNoteConcept(NOTE_CONCEPT);
+        imagingStudyProcessor.setStudyReceivedNote("  ");
+
+        assertEquals("Imaging study received.", processAndCaptureTheNote(true));
     }
 
     @Test
     void shouldRecreateTheMissingAttachmentOfAnAlreadyProcessedStudy() throws IOException {
         // After an OpenMRS restore the bridge still has the study in eip_processed_orthanc_study,
-        // but the attachment the Imagerie card lists is gone (UVL-EMR#578).
+        // but its attachment is gone.
         givenAProcessedStudyOfThePatient();
         when(openmrsObsHandler.getObsByPatientUUIDAndConceptUUID(any(), eq(PATIENT_ID), any()))
                 .thenReturn(Collections.emptyList());

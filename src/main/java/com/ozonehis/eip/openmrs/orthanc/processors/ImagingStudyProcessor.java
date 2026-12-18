@@ -9,7 +9,6 @@ package com.ozonehis.eip.openmrs.orthanc.processors;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ozonehis.eip.openmrs.orthanc.Constants;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsAttachmentHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsDiagnosticReportHandler;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsObsHandler;
@@ -45,15 +44,26 @@ import org.springframework.stereotype.Component;
 public class ImagingStudyProcessor implements Processor {
     private static final String ORTHANC_RENDERED_IMAGE_ENDPOINT = "%s/instances/%s/rendered";
     private static final String STRUCTURED_REPORT_MODALITY = "SR";
+    /** Spring maps the environment variable EIP_STUDY_NOTE_CONCEPT onto this property. */
+    public static final String STUDY_NOTE_CONCEPT_PROPERTY = "eip.study.note.concept";
+
+    /** Spring maps the environment variable ORTHANC_STUDY_RECEIVED_NOTE onto this property. */
+    public static final String STUDY_RECEIVED_NOTE_PROPERTY = "orthanc.study.received.note";
+
+    public static final String DEFAULT_STUDY_RECEIVED_NOTE = "Imaging study received.";
+
     /**
-     * Text of the result Observation that marks a study as received. It used to end with the Stone
-     * viewer URL, but that link answers 403 without a token, and studies are opened from the
-     * Imagerie card instead (UVL-EMR#494). The Observation itself stays: the SR report and the
-     * orphaned-study cleanup find it through {@link ProcessedStudyRepository}. The attachment
-     * caption keeps the viewer URL, because the card reads the orthancId from it.
+     * Concept of the text Observation that marks a study as received. Empty by default: no note is
+     * written and a study only gets its attachment. The Observation carries no link to the viewer;
+     * the attachment caption does.
      */
-    static final String STUDY_RECEIVED_TEXT =
-            "Étude d'imagerie reçue – ouvrir depuis la carte Imagerie (Pièces jointes).";
+    @Value("${" + STUDY_NOTE_CONCEPT_PROPERTY + ":}")
+    private String studyNoteConcept = "";
+
+    /** Text of that Observation. */
+    @Value("${" + STUDY_RECEIVED_NOTE_PROPERTY + ":" + DEFAULT_STUDY_RECEIVED_NOTE + "}")
+    private String studyReceivedNote = DEFAULT_STUDY_RECEIVED_NOTE;
+
     /**
      * How long a processed study's attachment check is trusted before OpenMRS is asked again. The
      * poll runs every 10 seconds over up to 100 studies, so checking every time would add an obs
@@ -121,12 +131,11 @@ public class ImagingStudyProcessor implements Processor {
                     continue;
                 }
                 String studyDate = study.getImagingStudyMainDicomTags().getStudyDate();
-                String resultUUID = openmrsDiagnosticReportHandler.saveResult(
-                        producerTemplate,
-                        patientUUID,
-                        Constants.GENERAL_PATIENT_NOTE_CONCEPT_UUID,
-                        STUDY_RECEIVED_TEXT,
-                        studyDate);
+                String resultUUID = null;
+                if (studyNoteConcept != null && !studyNoteConcept.trim().isEmpty()) {
+                    resultUUID = openmrsDiagnosticReportHandler.saveResult(
+                            producerTemplate, patientUUID, studyNoteConcept.trim(), studyReceivedNote(), studyDate);
+                }
                 processedStudyRepository.save(study.id, patientUUID, resultUUID);
                 // Upload preview image as attachment
                 try {
@@ -141,13 +150,20 @@ public class ImagingStudyProcessor implements Processor {
             throw new EIPException(String.format("Error processing ImagingStudy: %s", e.getMessage()), e);
         }
     }
+    /** The configured note text; the default when it is blank. */
+    private String studyReceivedNote() {
+        return studyReceivedNote == null || studyReceivedNote.trim().isEmpty()
+                ? DEFAULT_STUDY_RECEIVED_NOTE
+                : studyReceivedNote.trim();
+    }
+
     /**
      * Puts back the preview attachment of a study that is already processed, if OpenMRS no longer
      * has it.
      *
      * <p>{@code eip_processed_orthanc_study} lives in the bridge's own database, so it survives an
      * OpenMRS data loss or restore that the attachment does not. The study then stayed marked as
-     * done and never came back on the Imagerie card (UVL-EMR#578). Only the attachment is
+     * done and never came back on the chart. Only the attachment is
      * re-created: the study-received Observation and the tracking row are left as they are, and
      * nothing else is re-run. The check is repeated at most every
      * {@link #ATTACHMENT_RECHECK_INTERVAL}; a failed check is not remembered, so it is retried on
@@ -182,8 +198,7 @@ public class ImagingStudyProcessor implements Processor {
      * {@link OrthancImagingStudyHandler#fetchStudyBinaryData} returns null. Taking
      * {@code series[0].instances[0]} blindly therefore attached nothing at all whenever an SR
      * sorted first - and once the bridge has written one, that is the ordinary case, not an edge
-     * case. Measured on UAT: one XR series and four SR series in the same study, SR first, so the
-     * chart showed a broken thumbnail with no image behind it.
+     * case: the chart then shows a broken thumbnail with no image behind it.
      *
      * <p>So walk the series and take the first instance Orthanc will actually render. SR series are
      * skipped up front to avoid a request that is known to fail; anything else is tried, because
