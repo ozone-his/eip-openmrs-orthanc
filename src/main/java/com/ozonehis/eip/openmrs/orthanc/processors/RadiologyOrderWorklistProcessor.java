@@ -50,12 +50,26 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     @Value("${openmrs.password:Admin123}")
     private String openmrsPassword;
 
-    // Radiology concept UUIDs - whitelist for worklist creation. Configurable through
-    // RADIOLOGY_CONCEPT_UUIDS, shared with eip-odoo-openmrs; see RadiologyConcepts for the default.
+    /** The concepts that get a worklist entry; configuration only, see {@link RadiologyConcepts}. */
     @Autowired
     private RadiologyConcepts radiologyConcepts;
 
-    /** Read timeout of every call to OpenMRS; OkHttp's default is 10 s (UVL-EMR#878). */
+    /** Spring maps the environment variable ORTHANC_WORKLIST_PAYMENT_GATE_ENABLED onto this property. */
+    public static final String PAYMENT_GATE_PROPERTY = "orthanc.worklist.payment.gate.enabled";
+
+    /**
+     * Whether an order waits for its payment before it gets a worklist entry. Off by default: every
+     * active radiology order gets an entry as soon as the poll sees it.
+     *
+     * <p>When on, an entry is created only once OpenMRS holds a FHIR Task with status {@code
+     * accepted} whose {@code basedOn} is the order's ServiceRequest. Something else has to write
+     * that Task when the order is paid, for instance a billing integration; this bridge only reads
+     * it.
+     */
+    @Value("${" + PAYMENT_GATE_PROPERTY + ":false}")
+    private boolean paymentGateEnabled;
+
+    /** Read timeout of every call to OpenMRS; OkHttp's default is 10 s. */
     static final long DEFAULT_READ_TIMEOUT_SECONDS = 120;
 
     private OkHttpClient httpClient = new OkHttpClient.Builder()
@@ -66,20 +80,20 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     /**
      * How far back each poll looks. A window, deliberately, rather than "since the last poll".
      *
-     * <p>An order waits here until its payment Task appears, and payment can arrive hours or days
-     * after the order is written. A since-last-poll cursor would show each order exactly once, in
-     * the seconds after it was created and long before anyone has paid, and never look at it again
-     * - the order would wait forever. The window keeps re-examining recent orders until they are
-     * paid, and {@code processedRadiologyOrderRepository} stops the finished ones being redone.
+     * <p>With the payment gate on, an order waits here until its payment Task appears, and payment
+     * can arrive hours or days after the order is written. A since-last-poll cursor would show each
+     * order exactly once, in the seconds after it was created and long before anyone has paid, and
+     * never look at it again. The window keeps re-examining recent orders, and {@code
+     * processedRadiologyOrderRepository} stops the finished ones being redone.
      *
-     * <p>Seven days is the practical ceiling on order-to-payment at UVL. Raising it costs one
-     * larger FHIR page per poll; lowering it risks stranding an order that is paid late.
+     * <p>Raising it costs larger searches on every poll; lowering it risks stranding an order that
+     * is paid late.
      */
     private static final int LOOKBACK_DAYS = 7;
 
     /**
      * Concept uuids per ServiceRequest search, to keep each URL short. 20 uuids is about 800
-     * characters; the same split eip-odoo-openmrs uses.
+     * characters.
      */
     static final int CODES_PER_SEARCH = 20;
 
@@ -89,11 +103,10 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     /**
      * Ceiling on the pages one poll will follow - 5,000 ServiceRequests at {@link #PAGE_SIZE}.
      *
-     * <p>Only a guard: UAT had 97 non-drug orders in the seven-day window on 12 Oct 2026, and the
-     * hospital's busiest week is well under 1,000. It exists so that a server that keeps answering
-     * with a {@code next} link - a paging bug, a cache that hands back the same page - costs one
-     * WARN and a bounded poll rather than a thread that never comes back, since the next poll is
-     * scheduled only after this one returns.
+     * <p>Only a guard. It exists so that a server that keeps answering with a {@code next} link - a
+     * paging bug, a cache that hands back the same page - costs one WARN and a bounded poll rather
+     * than a thread that never comes back, since the next poll is scheduled only after this one
+     * returns.
      */
     static final int MAX_PAGES = 50;
 
@@ -110,32 +123,17 @@ public class RadiologyOrderWorklistProcessor implements Processor {
         log.debug("Polling for radiology ServiceRequests since {}", since);
 
         try {
-            // Bounded by _lastUpdated, NOT by _sort.
+            // Bounded by _lastUpdated, not by _sort: the OpenMRS FHIR2 module does not honour
+            // _sort and returns the oldest records first, so a sorted first page never held a new
+            // order. _lastUpdated=gt is honoured.
             //
-            // This asked for "?_sort=-_lastUpdated&_count=100" and relied on the sort to put new
-            // orders on the first page. OpenMRS's FHIR2 module does not honour _sort: it returns
-            // the first 100 in insertion order, i.e. the OLDEST hundred. Measured on UAT with 830
-            // ServiceRequests, an order placed the same minute was absent from the page, so no
-            // order placed after the first hundred could ever reach the worklist - the automation
-            // was silently dead rather than failing.
+            // Every page is read, not just the first: the oldest-first order still applies inside
+            // the window, so a new order can sit on a later page.
             //
-            // _lastUpdated=gt is honoured, and the same query then returned 3 records including
-            // the new one. It also keeps the page small: 830 records fetched every poll is the
-            // reason this processor logged thousands of lines an hour.
-            //
-            // Every page is read, not just the first (UVL-EMR#424). The window narrowed the result
-            // but did not make it fit on one page: the oldest-first order still applies inside it,
-            // so once more than 100 lab and procedure orders were updated in the last seven days a
-            // new X-ray sat on page two, unseen, until older orders aged out of the window. On UAT
-            // two paid RX orders reached the worklist 12 and 16 hours after payment that way.
-            //
-            // Only imaging orders are asked for, by code (UVL-EMR#878). The search used to return
-            // every order of the window - 570 on UAT, laboratory included - and discard the
-            // non-radiology ones here, which took 2.4 s and filled the log with "Skipping
-            // non-radiology". FHIR2 honours `code` together with _lastUpdated: on UAT the same
-            // window with the radiology concepts took 0.2 s and returned 6 orders. `status` and
-            // `category` are rejected with HTTP 400, hence the status check below. The concept
-            // check below stays too, so a filter FHIR2 silently dropped costs time, not correctness.
+            // Only imaging orders are asked for, by code. FHIR2 honours `code` together with
+            // _lastUpdated; `status` and `category` are rejected with HTTP 400, hence the status
+            // check below. The concept check below stays too, so a filter FHIR2 silently dropped
+            // costs time, not correctness.
             List<JsonNode> entries = searchRadiologyOrders(since);
 
             log.debug("Found {} ServiceRequests updated since {}", entries.size(), since);
@@ -203,17 +201,13 @@ public class RadiologyOrderWorklistProcessor implements Processor {
                 String procedureDesc = sr.path("code").path("text").asText("Radiology");
                 String accessionNumber = srId.replace("-", "").substring(0, 12).toUpperCase();
 
-                // Modality from the concept; the name is only a fallback for an unmapped concept
-                // (X-ray concepts get the configured X-ray modality, DX by default - UVL-EMR#424).
+                // Modality mapped to the concept, else from the name, else the fallback modality
                 String modality = radiologyConcepts.modalityOf(radiologyConcept, procedureDesc);
 
-                // Check for a payment-confirmation Task (created by eip-odoo-openmrs's
-                // RadiologyPaymentTaskProcessor once Odoo payment is confirmed) - only
-                // create the worklist entry once one exists with status=accepted.
-                // A missing Task means payment isn't confirmed yet; a Task with status
-                // entered-in-error means the payment check itself failed and should
-                // never be treated as a green light - both cases correctly skip here.
-                if (!isPaymentConfirmedViaTask(srId)) {
+                // Optional payment gate: wait for an accepted Task based on this order. A missing
+                // Task means payment is not confirmed yet; a Task in any other status (for example
+                // entered-in-error) is never a green light. Both cases skip the order for now.
+                if (paymentGateEnabled && !isPaymentConfirmedViaTask(srId)) {
                     log.debug(
                             "No payment Task found for ServiceRequest {} (patient {}, procedure '{}'), skipping worklist",
                             srId,
@@ -222,7 +216,7 @@ public class RadiologyOrderWorklistProcessor implements Processor {
                     continue;
                 }
 
-                // Birth date, sex and prescriber (UVL-EMR#890): optional, so a value that is missing
+                // Birth date, sex and prescriber: optional, so a value that is missing
                 // or unreadable is left out of the entry and never blocks it.
                 String birthDate =
                         WorklistFields.birthDate(patient.path("birthDate").asText(null));
@@ -321,7 +315,7 @@ public class RadiologyOrderWorklistProcessor implements Processor {
      * Every entry of a FHIR search, following the bundle's {@code link[relation=next]} to the end.
      *
      * <p>A page that cannot be read - first or later - throws {@link OrderSearchException}: a failed
-     * search is not an empty answer (UVL-EMR#878). A next link that repeats one already read, or
+     * search is not an empty answer. A next link that repeats one already read, or
      * more than {@link #MAX_PAGES} pages, stop the walk with a WARN and keep what was read: those
      * are guards against a looping server, not failures.
      *
@@ -381,12 +375,12 @@ public class RadiologyOrderWorklistProcessor implements Processor {
      * The next-page link, pointed at {@code openmrsBaseUrl} whatever host the server wrote into it.
      *
      * <p>HAPI builds the link from the server base it believes it has, not from the address this
-     * bridge used. With {@code fhir2.uriPrefix} unset (UAT, 12 Oct 2026) that is the request's own
-     * host, {@code http://openmrs:8080}, which is correct only by coincidence: set the prefix to the
-     * public https address, or put OpenMRS behind a proxy that rewrites the Host header, and the
-     * link leads out of the Docker network, through the gateway and its login redirect, and the
-     * second page fails. Only the path from {@code /ws/fhir2/R4} on, with its
-     * {@code ?_getpages=...} query, is kept; a relative link is resolved the same way.
+     * bridge used. With {@code fhir2.uriPrefix} unset that is the request's own host, which is
+     * correct only by coincidence: set the prefix to a public https address, or put OpenMRS behind a
+     * proxy that rewrites the Host header, and the link leads out of the internal network, through
+     * the gateway and its login redirect, and the second page fails. Only the path from {@code
+     * /ws/fhir2/R4} on, with its {@code ?_getpages=...} query, is kept; a relative link is resolved
+     * the same way.
      */
     String rebaseOnOpenmrs(String nextUrl) {
         String fhirPath = "/ws/fhir2/R4";
@@ -403,19 +397,13 @@ public class RadiologyOrderWorklistProcessor implements Processor {
     /**
      * True only if THIS ServiceRequest has an accepted payment Task.
      *
-     * <p>The search uses the typed form {@code ?based-on=ServiceRequest/<uuid>}. OpenMRS's FHIR2
+     * <p>The search uses the typed form {@code ?based-on=ServiceRequest/<uuid>}. The OpenMRS FHIR2
      * module silently ignores the bare-uuid form {@code ?based-on=<uuid>} and returns every Task in
-     * the system: measured on UAT, each such call took 0.46-0.54 s and returned all 22 Tasks, and
-     * this poll repeats it for every active imaging order of the last seven days, so the bridges
-     * held OpenMRS at a full core while idle. The typed form is honoured and returns only the
-     * matching Task in 0.03-0.05 s.
+     * the system; the typed form is honoured and returns only the matching Task.
      *
-     * <p>The basedOn link is still checked here, in Java, and not left to the server. While the
-     * search was ignored, trusting the server to filter meant that a single accepted Task -
-     * anywhere, for any patient - authorised every radiology order. Measured on UAT: one accepted
-     * Task produced 18 worklist entries for orders that had never been paid, across two patients.
-     * That is a total bypass of the payment gate, so the filtering below stays whatever the server
-     * does with the parameter.
+     * <p>The basedOn link is still checked here, in Java, and not left to the server: if the
+     * search parameter is ignored, trusting the server to filter means that a single accepted Task,
+     * anywhere, for any patient, authorises every radiology order.
      */
     private boolean isPaymentConfirmedViaTask(String serviceRequestId) {
         JsonNode bundle = fetchFhir(openmrsBaseUrl + "/ws/fhir2/R4/Task?based-on=ServiceRequest/" + serviceRequestId);

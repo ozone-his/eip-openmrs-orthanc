@@ -10,6 +10,7 @@ package com.ozonehis.eip.openmrs.orthanc.processors;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ozonehis.eip.openmrs.orthanc.Constants;
+import com.ozonehis.eip.openmrs.orthanc.RadiologyConcepts;
 import com.ozonehis.eip.openmrs.orthanc.config.CursorStore;
 import com.ozonehis.eip.openmrs.orthanc.config.OpenmrsConfig;
 import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
@@ -17,9 +18,7 @@ import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsDiagnosticReport
 import com.ozonehis.eip.openmrs.orthanc.repository.ProcessedSRRepository;
 import com.ozonehis.eip.openmrs.orthanc.repository.ProcessedStudyRepository;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
@@ -58,6 +57,10 @@ public class ImagingSRProcessor implements Processor {
 
     @Autowired
     private ReportAuthorResolver reportAuthorResolver;
+
+    /** The same radiology concepts the worklist entries are created for. */
+    @Autowired
+    private RadiologyConcepts radiologyConcepts;
 
     @Value("${orthanc.baseUrl:http://orthanc:8042}")
     private String orthancBaseUrl;
@@ -188,7 +191,7 @@ public class ImagingSRProcessor implements Processor {
                 srText = SRReportFormatter.format(seriesDicomTags);
             }
 
-            // Who saved it: OHIF writes no author into the SR (UVL-EMR#429)
+            // Who saved it: OHIF writes no author into the SR
             srText = SRReportFormatter.withAuthor(srText, reportAuthorResolver.resolve(parentStudy, instanceId));
 
             // Resolve which specific radiology order this SR belongs to, via
@@ -213,25 +216,6 @@ public class ImagingSRProcessor implements Processor {
             log.error("Error handling potential SR instance {}: {}", instanceId, e.getMessage());
         }
     }
-
-    // Radiology concept UUIDs - same whitelist used when creating worklist
-    // entries in RadiologyOrderWorklistProcessor.
-    private static final Set<String> RADIOLOGY_CONCEPT_UUIDS = new HashSet<>(java.util.Arrays.asList(
-            "e3dea2c8-62c6-4487-bdaa-1d009642f7ad", // RX01 - Chest X-ray
-            "82e7d36c-078d-40c6-9854-92b376099307", // RX02 - Abdominal X-ray
-            "701257a2-885e-4249-8319-d9597d2970af", // RX03 - Bone X-ray
-            "b25dcc00-800f-48ac-b31a-f1e9cc53d787", // RX04 - Intravenous urography
-            "81e0643c-a871-475e-8bd5-93945da8877d", // RX05 - Salpingo-urethrogram
-            "1a5e3d73-f897-47ed-840b-d4537b7cc586", // RX06 - Barium enema
-            "0a5ba175-fb7e-4d66-aa6a-ba058f3468c1", // RX07 - CT scan
-            "d0b5d4a0-1001-0000-0000-000000000001",
-            "d0b5d4a0-1002-0000-0000-000000000001",
-            "d0b5d4a0-1003-0000-0000-000000000001",
-            "d0b5d4a0-1004-0000-0000-000000000001",
-            "d0b5d4a0-1005-0000-0000-000000000001",
-            "d0b5d4a0-1006-0000-0000-000000000001",
-            "d0b5d4a0-1007-0000-0000-000000000001",
-            "d0b5d4a0-1008-0000-0000-000000000001"));
 
     /**
      * Resolves the exact radiology ServiceRequest (and its concept UUID) that
@@ -288,7 +272,7 @@ public class ImagingSRProcessor implements Processor {
                     if (!expectedAccession.equalsIgnoreCase(accessionNumber)) continue;
                     for (JsonNode coding : sr.path("code").path("coding")) {
                         String conceptCode = coding.path("code").asText("");
-                        if (RADIOLOGY_CONCEPT_UUIDS.contains(conceptCode)) {
+                        if (radiologyConcepts.contains(conceptCode)) {
                             log.info(
                                     "Resolved SR to order {} (concept {}) via AccessionNumber {}",
                                     srId,

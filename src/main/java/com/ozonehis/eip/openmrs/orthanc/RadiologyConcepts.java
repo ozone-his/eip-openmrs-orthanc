@@ -26,38 +26,31 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Which order concepts get a modality worklist entry, and which DICOM modality each one is.
  *
- * <p>The list is read from the {@value #PROPERTY} property - set it as the environment variable
- * {@code RADIOLOGY_CONCEPT_UUIDS}, a comma-separated list of concept uuids (UVL-EMR#253). The
- * eip-odoo-openmrs bridge reads the same variable for payment gating, so setting it once for both
- * containers keeps the two on the same list: an order this bridge schedules is one the other bridge
- * can mark paid. With no value it is {@link #DEFAULT_UUIDS}: the RX01-RX07 X-ray and CT concepts,
- * the 22 body-part X-rays added for M3, and the EC01/EC02 ultrasound concepts (UVL-EMR#304,
- * UVL-EMR#340). The eight d0b5d4a0-1xxx X-ray concepts once listed here are gone (UVL-EMR#340): they
- * are in no orderable concept set, and their "Radiology Order" type never becomes a FHIR
- * ServiceRequest.
+ * <p>Nothing is built in: the list comes from configuration only.
  *
- * <p>A configured value that is blank or contains anything that is not a uuid is rejected as a
- * whole, with a WARN, and the default is used instead. It never becomes an empty or partial list:
- * an empty list would skip every radiology order at INFO level and no scan would ever reach a
- * modality.
+ * <ul>
+ *   <li>{@value #SET_PROPERTY} (environment variable {@code RADIOLOGY_CONCEPT_SET_UUID}) names an
+ *       OpenMRS concept set. Its members, read from OpenMRS as FHIR {@code ValueSet/{uuid}} and
+ *       cached for {@value #CACHE_SECONDS_PROPERTY} seconds (default {@value
+ *       #DEFAULT_CACHE_SECONDS}), are the radiology concepts. A concept added to the set is picked
+ *       up without a restart. Members that are themselves sets are not followed.
+ *   <li>{@value #PROPERTY} (environment variable {@code RADIOLOGY_CONCEPT_UUIDS}) is a
+ *       comma-separated list of concept uuids. It is used when no set is configured, until the set
+ *       has been read once, and whenever the set cannot be read or comes back empty. A failed read
+ *       of the set keeps the last good members and is retried after {@link #RETRY_AFTER_FAILURE}.
+ * </ul>
  *
- * <p><b>The shared definition (UVL-EMR#340).</b> When {@value #SET_PROPERTY} names a concept set -
- * environment variable {@code RADIOLOGY_CONCEPT_SET_UUID}, the "Imaging procedures" set - the list
- * is that set's members, read from OpenMRS as FHIR {@code ValueSet/{uuid}} and cached for
- * {@value #CACHE_SECONDS_PROPERTY} seconds (default {@value #DEFAULT_CACHE_SECONDS}). A new imaging
- * concept is then added to the set in OpenMRS and picked up without a jar rebuild. The uuid list
- * above is only the fallback: used until the set has been read once, and whenever it cannot be read
- * or comes back empty. A failed read keeps the last good members and is retried after {@link
- * #RETRY_AFTER_FAILURE}; it never empties the list. Members that are themselves sets are not
- * followed.
+ * <p>With neither, the list is empty: no order is a radiology order and no worklist entry is
+ * created. A {@value #PROPERTY} value that contains anything that is not a uuid is rejected as a
+ * whole, with a WARN, and the list is empty; it never becomes a partial list, which would drop the
+ * mistyped concept in silence.
  *
- * <p>The modality comes from the concept ({@link #modalityFor}), not from the procedure name. The
- * name heuristic that used to decide it is kept only for a concept this class has no mapping for,
- * such as one added to the concept set later: add its modality to {@link #MODALITY_BY_CONCEPT}.
- *
- * <p>What an X-ray is called on the worklist is configurable ({@value #XRAY_MODALITY_PROPERTY},
- * environment variable {@code ORTHANC_WORKLIST_XRAY_MODALITY}, default {@value
- * #DEFAULT_XRAY_MODALITY}) - see {@link #modalityOf} and UVL-EMR#424.
+ * <p>The modality of an order is, in this order: the one mapped to its concept in {@value
+ * #MODALITIES_PROPERTY} (environment variable {@code RADIOLOGY_CONCEPT_MODALITIES}, {@code
+ * uuid:MODALITY} pairs separated by commas); CT, US or MR when the order's name says so; otherwise
+ * the fallback modality {@value #XRAY_MODALITY_PROPERTY} (environment variable {@code
+ * ORTHANC_WORKLIST_XRAY_MODALITY}, default {@value #DEFAULT_XRAY_MODALITY}). See {@link
+ * #modalityOf}.
  */
 @Slf4j
 public class RadiologyConcepts {
@@ -73,24 +66,23 @@ public class RadiologyConcepts {
 
     public static final long DEFAULT_CACHE_SECONDS = 600;
 
+    /** The modality of individual concepts. Environment variable RADIOLOGY_CONCEPT_MODALITIES. */
+    public static final String MODALITIES_PROPERTY = "radiology.concept.modalities";
+
     /** After a failed read of the set, wait this long before asking OpenMRS again. */
     static final Duration RETRY_AFTER_FAILURE = Duration.ofMinutes(1);
 
     /**
-     * Property the worklist modality of an X-ray is read from. Spring maps the environment variable
-     * ORTHANC_WORKLIST_XRAY_MODALITY onto it.
+     * Property the modality of an order that is neither mapped nor recognised by name is read from.
+     * Spring maps the environment variable ORTHANC_WORKLIST_XRAY_MODALITY onto it.
      */
     public static final String XRAY_MODALITY_PROPERTY = "orthanc.worklist.xray.modality";
 
     /**
-     * DX (digital radiography), what the UVL X-ray unit - the X-ray unit - writes as the Modality of its
-     * own studies. XR is not a DICOM defined term for (0008,0060) at all; a modality that filters
-     * its worklist query on its own modality, as DX, would never match an entry labelled XR.
+     * DX, digital radiography. XR is not a DICOM defined term for Modality (0008,0060); a modality
+     * that filters its worklist query on its own modality would never match an entry labelled XR.
      */
     public static final String DEFAULT_XRAY_MODALITY = "DX";
-
-    /** The generic X-ray modality {@link #MODALITY_BY_CONCEPT} and the name heuristic return. */
-    static final String XR = "XR";
 
     /** A DICOM Code String: at most 16 upper-case letters, digits, underscores or spaces. */
     private static final Pattern CODE_STRING = Pattern.compile("^[A-Z0-9_ ]{1,16}$");
@@ -100,60 +92,9 @@ public class RadiologyConcepts {
 
     private static final Pattern DIACRITICS = Pattern.compile("\\p{M}+");
 
-    /** DICOM modality (0008,0060) of each known radiology concept. Its keys are the default list. */
-    public static final Map<String, String> MODALITY_BY_CONCEPT;
-
-    static {
-        Map<String, String> modalities = new LinkedHashMap<>();
-        modalities.put("e3dea2c8-62c6-4487-bdaa-1d009642f7ad", "XR"); // RX01 - Chest X-ray
-        modalities.put("82e7d36c-078d-40c6-9854-92b376099307", "XR"); // RX02 - Abdominal X-ray
-        modalities.put("701257a2-885e-4249-8319-d9597d2970af", "XR"); // RX03 - Bone X-ray
-        modalities.put("b25dcc00-800f-48ac-b31a-f1e9cc53d787", "XR"); // RX04 - Intravenous urography
-        modalities.put("81e0643c-a871-475e-8bd5-93945da8877d", "XR"); // RX05 - Salpingo-urethrogram
-        modalities.put("1a5e3d73-f897-47ed-840b-d4537b7cc586", "XR"); // RX06 - Barium enema
-        modalities.put("0a5ba175-fb7e-4d66-aa6a-ba058f3468c1", "CT"); // RX07 - CT scan
-        // The 22 body-part X-rays added for M3 (UVL-EMR#212)
-        modalities.put("dac7eb20-d3af-4097-a399-2b1a9f3e0ae4", "XR"); // Forearm X-ray
-        modalities.put("e6d7bca3-cb2f-4926-bfbc-f89e90d573cd", "XR"); // Humerus X-ray
-        modalities.put("97589f4b-8bf9-4342-b24f-605d359ce932", "XR"); // Toe X-ray
-        modalities.put("e309ea51-86cd-4a83-883b-d5f8654e6627", "XR"); // Shoulder X-ray
-        modalities.put("addae1d8-baa2-459c-b869-e98f0303a688", "XR"); // Ankle X-ray
-        modalities.put("245e29a4-82de-4662-b176-92c768e49118", "XR"); // Leg X-ray
-        modalities.put("c82d4492-308d-455d-9bf9-360c3a086743", "XR"); // Hand X-ray
-        modalities.put("3765eebc-1324-4555-99c8-2b9324d5a185", "XR"); // Pelvis X-ray
-        modalities.put("c9f0148b-362a-4b11-9bc3-8c3428a9bbb4", "XR"); // Calcaneus X-ray
-        modalities.put("1bd135e8-d15c-45b4-9bc2-a232f5358912", "XR"); // Coccyx X-ray
-        modalities.put("1407617f-d79a-43a5-868b-7dedcd2c560f", "XR"); // Neck X-ray
-        modalities.put("bb1b2daf-584c-4bb6-8de2-aa678c7231fa", "XR"); // Elbow X-ray
-        modalities.put("ba2a2d62-8220-45a7-9302-9092c48a363d", "XR"); // Skull X-ray
-        modalities.put("c95e8fa1-b395-4042-9513-d8f33fb81a05", "XR"); // Finger X-ray
-        modalities.put("41d7e98f-d485-4d27-81fc-70d44e9d6e1d", "XR"); // Femur X-ray
-        modalities.put("1cb9c9f6-d3ad-42db-b38e-9cefa0b258fe", "XR"); // Knee X-ray
-        modalities.put("740f0b00-3c24-4c86-b95b-b5c6a7208625", "XR"); // Foot X-ray
-        modalities.put("bdd5be47-fc95-4ae3-9319-a8283eeead6a", "XR"); // Wrist X-ray
-        modalities.put("e4b471d9-81d6-48c4-8b97-20fdeeeac280", "XR"); // C-Spine X-ray
-        modalities.put("30cdefe7-775b-4302-b165-f2540fa207da", "XR"); // L-Spine X-ray
-        modalities.put("0c6e5f9a-75cf-444c-9415-6c2ac870392c", "XR"); // T-Spine X-ray
-        modalities.put("bc52d033-8df5-466b-abf9-e0679b42c043", "XR"); // Sacrum X-ray
-        modalities.put("8155e2e0-5b62-42bc-b47c-0702aaafe3df", "US"); // EC01 - Abdominal ultrasound
-        modalities.put("521361cf-ce7d-49a6-9721-8ebad1b76702", "US"); // EC02 - Gastrointestinal ultrasound
-        // The first UVL X-ray concepts (retired in OpenMRS, still in the 530c314 default list): kept so
-        // nothing the earlier bridge handled is dropped, e.g. an order placed before they were retired.
-        modalities.put("d0b5d4a0-1001-0000-0000-000000000001", "XR"); // Chest X-Ray (retired)
-        modalities.put("d0b5d4a0-1002-0000-0000-000000000001", "XR"); // Abdominal X-Ray (retired)
-        modalities.put("d0b5d4a0-1003-0000-0000-000000000001", "XR"); // Hand X-Ray (retired)
-        modalities.put("d0b5d4a0-1004-0000-0000-000000000001", "XR"); // Foot X-Ray (retired)
-        modalities.put("d0b5d4a0-1005-0000-0000-000000000001", "XR"); // Knee X-Ray (retired)
-        modalities.put("d0b5d4a0-1006-0000-0000-000000000001", "XR"); // Spine X-Ray (retired)
-        modalities.put("d0b5d4a0-1007-0000-0000-000000000001", "XR"); // Pelvis X-Ray (retired)
-        modalities.put("d0b5d4a0-1008-0000-0000-000000000001", "XR"); // Skull X-Ray (retired)
-        MODALITY_BY_CONCEPT = Collections.unmodifiableMap(modalities);
-    }
-
-    public static final Set<String> DEFAULT_UUIDS =
-            Collections.unmodifiableSet(new LinkedHashSet<>(MODALITY_BY_CONCEPT.keySet()));
-
     private final Set<String> uuids;
+
+    private final Map<String, String> modalityByConcept;
 
     private final String xrayModality;
 
@@ -169,29 +110,30 @@ public class RadiologyConcepts {
 
     private volatile Instant nextSetRead = Instant.MIN;
 
-    /** The default list, as before this was configurable, and the default X-ray modality. */
+    /** No radiology concepts: no worklist entry is ever created. */
     public RadiologyConcepts() {
         this(null);
     }
 
     /**
-     * @param configured the raw {@value #PROPERTY} value; null or blank means "use the default"
+     * @param configured the raw {@value #PROPERTY} value; null or blank means "no concepts"
      */
     public RadiologyConcepts(String configured) {
         this(configured, null);
     }
 
     /**
-     * @param configured the raw {@value #PROPERTY} value; null or blank means "use the default"
+     * @param configured the raw {@value #PROPERTY} value; null or blank means "no concepts"
      * @param xrayModality the raw {@value #XRAY_MODALITY_PROPERTY} value; null or blank means
      *     {@value #DEFAULT_XRAY_MODALITY}
      */
     public RadiologyConcepts(String configured, String xrayModality) {
-        this(configured, xrayModality, null, null, Duration.ofSeconds(DEFAULT_CACHE_SECONDS), Clock.systemUTC());
+        this(configured, null, xrayModality, null, null, Duration.ofSeconds(DEFAULT_CACHE_SECONDS), Clock.systemUTC());
     }
 
     /**
-     * @param configured the raw {@value #PROPERTY} value; null or blank means "use the default"
+     * @param configured the raw {@value #PROPERTY} value; null or blank means "no concepts"
+     * @param modalities the raw {@value #MODALITIES_PROPERTY} value; null or blank means "none mapped"
      * @param xrayModality the raw {@value #XRAY_MODALITY_PROPERTY} value; null or blank means
      *     {@value #DEFAULT_XRAY_MODALITY}
      * @param conceptSetUuid the raw {@value #SET_PROPERTY} value; null or blank means "no set"
@@ -200,25 +142,36 @@ public class RadiologyConcepts {
      */
     public RadiologyConcepts(
             String configured,
+            String modalities,
             String xrayModality,
             String conceptSetUuid,
             Function<String, Set<String>> setMembersLoader,
             Duration cacheTtl,
             Clock clock) {
         this.uuids = resolve(configured);
+        this.modalityByConcept = resolveModalities(modalities);
         this.xrayModality = resolveXrayModality(xrayModality);
         this.conceptSetUuid = resolveSet(conceptSetUuid, setMembersLoader, uuids.size());
         this.setMembersLoader = setMembersLoader;
         this.cacheTtl = cacheTtl;
         this.clock = clock;
+        if (this.uuids.isEmpty() && this.conceptSetUuid == null) {
+            log.info(
+                    "Neither {} nor {} is set - no order is a radiology order, no worklist entry will be created",
+                    SET_PROPERTY,
+                    PROPERTY);
+        }
     }
 
-    /** The modality an X-ray order is scheduled with. */
+    /** The modality an order is scheduled with when neither the mapping nor its name gives one. */
     public String getXrayModality() {
         return xrayModality;
     }
 
-    /** The radiology concept uuids: the concept set's members when one is configured and readable. */
+    /**
+     * The radiology concept uuids: the concept set's members when one is configured and readable,
+     * otherwise the configured list. Empty when nothing is configured.
+     */
     public Set<String> getUuids() {
         if (conceptSetUuid == null) {
             return uuids;
@@ -252,13 +205,6 @@ public class RadiologyConcepts {
                         conceptSetUuid,
                         loaded.size(),
                         loaded);
-                for (String member : loaded) {
-                    if (!MODALITY_BY_CONCEPT.containsKey(member)) {
-                        log.info(
-                                "Concept set member {} has no mapped modality - it is guessed from the order name",
-                                member);
-                    }
-                }
             }
             setMembers = Collections.unmodifiableSet(new LinkedHashSet<>(loaded));
             nextSetRead = now.plus(cacheTtl);
@@ -267,11 +213,10 @@ public class RadiologyConcepts {
             Set<String> members = setMembers;
             if (members == null) {
                 log.warn(
-                        "Could not read the radiology concept set {} ({}) - using the {} {} radiology concepts until it can be read",
+                        "Could not read the radiology concept set {} ({}) - using the {} configured radiology concepts until it can be read",
                         conceptSetUuid,
                         e.getMessage(),
-                        uuids.size(),
-                        uuids == DEFAULT_UUIDS ? "default" : "configured");
+                        uuids.size());
             } else {
                 log.warn(
                         "Could not re-read the radiology concept set {} ({}) - keeping its {} members read before",
@@ -300,45 +245,26 @@ public class RadiologyConcepts {
     }
 
     /**
-     * The DICOM modality for an order coded with this concept.
+     * The DICOM modality to put on the worklist entry of an order coded with this concept.
      *
-     * <p>A known concept maps to its modality regardless of the procedure name. Only a concept with
-     * no mapping - one added through {@value #PROPERTY} - falls back to guessing from the name, and
-     * that guess ignores case and accents, so "Échographie abdominale" is US. XR when nothing
-     * matches.
+     * <p>A concept mapped in {@value #MODALITIES_PROPERTY} gets its modality whatever the order is
+     * called. Without a mapping the name is used: it ignores case and accents and recognises CT,
+     * ultrasound and MRI. Anything else gets the {@link #getXrayModality() fallback modality}.
      */
-    public static String modalityFor(String conceptUuid, String procedureName) {
-        String mapped = conceptUuid == null ? null : MODALITY_BY_CONCEPT.get(conceptUuid);
+    public String modalityOf(String conceptUuid, String procedureName) {
+        String mapped = conceptUuid == null ? null : modalityByConcept.get(conceptUuid.toLowerCase(Locale.ROOT));
         if (mapped != null) {
             return mapped;
         }
-        String modality = modalityFromName(procedureName);
-        log.debug("No modality mapped for concept {} - '{}' guessed from the name", conceptUuid, modality);
-        return modality;
+        String guessed = modalityFromName(procedureName);
+        log.debug("No modality mapped for concept {} - '{}' from the name", conceptUuid, guessed);
+        return guessed != null ? guessed : xrayModality;
     }
 
-    /**
-     * The modality to put on the worklist entry: {@link #modalityFor}, with an X-ray written as the
-     * configured {@link #getXrayModality() X-ray modality} instead of XR (UVL-EMR#424).
-     *
-     * <p>The worklist is read by the X-ray unit, and an entry has to carry the modality that unit
-     * calls itself. the X-ray unit encodes its X-rays as DX, so an entry labelled XR is skipped by any
-     * worklist query it filters on its own modality - the order is on the worklist and still never
-     * reaches the machine. US and CT are left as they are: they are already the defined terms
-     * those modalities use.
-     *
-     * <p>Every route to XR is replaced, the mapped X-ray concepts and the name heuristic's
-     * fallback alike, so a configured concept with no mapping is scheduled the same way.
-     */
-    public String modalityOf(String conceptUuid, String procedureName) {
-        String modality = modalityFor(conceptUuid, procedureName);
-        return XR.equals(modality) ? xrayModality : modality;
-    }
-
-    /** The name heuristic that decided every modality before UVL-EMR#304, made accent-insensitive. */
+    /** CT, US or MR when the name says so, otherwise null. Ignores case and accents. */
     static String modalityFromName(String procedureName) {
         if (procedureName == null) {
-            return "XR";
+            return null;
         }
         String desc = DIACRITICS
                 .matcher(Normalizer.normalize(procedureName, Normalizer.Form.NFD))
@@ -347,36 +273,66 @@ public class RadiologyConcepts {
         if (desc.contains("ct") || desc.contains("scan")) return "CT";
         if (desc.contains("ultrasound") || desc.contains("echo")) return "US";
         if (desc.contains("mri") || desc.contains("mr ")) return "MR";
-        return "XR";
+        return null;
     }
 
     /**
-     * The configured X-ray modality, upper-cased, or the default if it is unset or not a DICOM Code
+     * The {@code uuid:MODALITY} pairs of {@value #MODALITIES_PROPERTY}. A pair that is not a uuid
+     * and a DICOM Code String is left out with a WARN; the others are kept, because a concept
+     * without a mapping still gets a modality from its name.
+     */
+    private static Map<String, String> resolveModalities(String configured) {
+        Map<String, String> modalities = new LinkedHashMap<>();
+        if (configured == null || configured.trim().isEmpty()) {
+            return modalities;
+        }
+        for (String entry : configured.split(",")) {
+            String pair = entry.trim();
+            if (pair.isEmpty()) {
+                continue;
+            }
+            int colon = pair.indexOf(':');
+            String uuid = colon < 0 ? "" : pair.substring(0, colon).trim();
+            String modality = colon < 0 ? "" : pair.substring(colon + 1).trim().toUpperCase(Locale.ROOT);
+            if (!UUID.matcher(uuid).matches() || !CODE_STRING.matcher(modality).matches()) {
+                log.warn("{}: IGNORING '{}', expected <concept uuid>:<DICOM modality>", MODALITIES_PROPERTY, pair);
+                continue;
+            }
+            modalities.put(uuid.toLowerCase(Locale.ROOT), modality);
+        }
+        log.info("{} set - {} concepts have a mapped modality", MODALITIES_PROPERTY, modalities.size());
+        return Collections.unmodifiableMap(modalities);
+    }
+
+    /**
+     * The configured fallback modality, upper-cased, or the default if it is unset or not a DICOM Code
      * String. A bad value is rejected with a WARN rather than written to the worklist: Orthanc would
      * accept it, and the entry would then match no modality's query, in silence.
      */
     private static String resolveXrayModality(String configured) {
         if (configured == null || configured.trim().isEmpty()) {
-            log.info("{} not set - X-rays are scheduled as {}", XRAY_MODALITY_PROPERTY, DEFAULT_XRAY_MODALITY);
+            log.info(
+                    "{} not set - orders of no recognised modality are scheduled as {}",
+                    XRAY_MODALITY_PROPERTY,
+                    DEFAULT_XRAY_MODALITY);
             return DEFAULT_XRAY_MODALITY;
         }
         String modality = configured.trim().toUpperCase(Locale.ROOT);
         if (!CODE_STRING.matcher(modality).matches()) {
             log.warn(
-                    "{} is not a DICOM modality code ('{}') - IGNORING it, X-rays are scheduled as {}",
+                    "{} is not a DICOM modality code ('{}') - IGNORING it, orders of no recognised modality are scheduled as {}",
                     XRAY_MODALITY_PROPERTY,
                     configured,
                     DEFAULT_XRAY_MODALITY);
             return DEFAULT_XRAY_MODALITY;
         }
-        log.info("{} set - X-rays are scheduled as {}", XRAY_MODALITY_PROPERTY, modality);
+        log.info("{} set - orders of no recognised modality are scheduled as {}", XRAY_MODALITY_PROPERTY, modality);
         return modality;
     }
 
     private static Set<String> resolve(String configured) {
         if (configured == null || configured.trim().isEmpty()) {
-            log.info("{} not set - using the default {} radiology concepts", PROPERTY, DEFAULT_UUIDS.size());
-            return DEFAULT_UUIDS;
+            return Collections.emptySet();
         }
         Set<String> parsed = new LinkedHashSet<>();
         List<String> invalid = new ArrayList<>();
@@ -391,14 +347,13 @@ public class RadiologyConcepts {
                 invalid.add(uuid);
             }
         }
-        if (!invalid.isEmpty() || parsed.isEmpty()) {
+        if (!invalid.isEmpty()) {
             log.warn(
-                    "{} is invalid ({}) - IGNORING it and using the default {} radiology concepts. Value was '{}'",
+                    "{} is invalid (not uuids: {}) - IGNORING the whole value, no radiology concept is configured by it. Value was '{}'",
                     PROPERTY,
-                    invalid.isEmpty() ? "no uuids in it" : "not uuids: " + invalid,
-                    DEFAULT_UUIDS.size(),
+                    invalid,
                     configured);
-            return DEFAULT_UUIDS;
+            return Collections.emptySet();
         }
         log.info("{} set - using {} configured radiology concepts: {}", PROPERTY, parsed.size(), parsed);
         return Collections.unmodifiableSet(parsed);

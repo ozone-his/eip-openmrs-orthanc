@@ -15,19 +15,19 @@ import java.util.LinkedHashSet;
 import org.hl7.fhir.r4.model.ValueSet;
 import org.junit.jupiter.api.Test;
 
-/** Reading an OpenMRS concept set's members from its FHIR ValueSet (UVL-EMR#340). */
+/** Reading an OpenMRS concept set's members from its FHIR ValueSet. */
 class FhirConceptSetMembersTest {
 
-    private static final String RX01 = "e3dea2c8-62c6-4487-bdaa-1d009642f7ad";
+    private static final String XRAY = "a1b2c3d4-0001-4000-8000-000000000001";
 
-    private static final String EC01 = "8155e2e0-5b62-42bc-b47c-0702aaafe3df";
+    private static final String ULTRASOUND = "a1b2c3d4-0002-4000-8000-000000000002";
 
     /** Shaped like OpenMRS FHIR2's ValueSetTranslatorImpl output for a concept set. */
     private static ValueSet openmrsValueSet() {
         ValueSet valueSet = new ValueSet();
         ValueSet.ConceptSetComponent byUuid = valueSet.getCompose().addInclude();
-        byUuid.addConcept().setCode(RX01).setDisplay("RX01 - Chest X-ray");
-        byUuid.addConcept().setCode(EC01).setDisplay("EC01 - Abdominal ultrasound");
+        byUuid.addConcept().setCode(XRAY).setDisplay("Chest X-ray");
+        byUuid.addConcept().setCode(ULTRASOUND).setDisplay("Abdominal ultrasound");
         // A member that is itself a set is a reference, not a concept: not followed.
         byUuid.addValueSet("ValueSet/0f6e7d4c-1b2a-4c3d-8e9f-a0b1c2d3e4f5");
         // The members' mappings, one include per source with a system: not uuids, skipped.
@@ -40,7 +40,8 @@ class FhirConceptSetMembersTest {
     @Test
     void membersAreTheUuidsOfTheIncludeWithoutASystem() {
         assertEquals(
-                new LinkedHashSet<>(Arrays.asList(RX01, EC01)), FhirConceptSetMembers.membersOf(openmrsValueSet()));
+                new LinkedHashSet<>(Arrays.asList(XRAY, ULTRASOUND)),
+                FhirConceptSetMembers.membersOf(openmrsValueSet()));
     }
 
     @Test

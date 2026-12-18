@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import org.hl7.fhir.r4.model.ValueSet;
 
 /**
- * Reads the members of an OpenMRS concept set as FHIR {@code ValueSet/{uuid}} (UVL-EMR#340).
+ * Reads the members of an OpenMRS concept set as FHIR {@code ValueSet/{uuid}}.
  *
  * <p>OpenMRS's FHIR2 module renders a concept set as a ValueSet whose {@code compose.include}
  * without a {@code system} lists each member by its concept uuid; the includes with a system repeat

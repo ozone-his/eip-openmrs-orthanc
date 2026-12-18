@@ -30,8 +30,8 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * The worklist entry names the modality's station, not Orthanc, and carries the modality it is given
- * (UVL-EMR#424). Runs against a local HTTP server standing in for Orthanc, so the assertions are on
+ * The worklist entry names the modality's station, not Orthanc, and carries the modality it is given.
+ * Runs against a local HTTP server standing in for Orthanc, so the assertions are on
  * the JSON actually posted to /worklists/create.
  */
 class OrthancWorklistHandlerTest {
@@ -71,7 +71,7 @@ class OrthancWorklistHandlerTest {
     void shouldLabelTheEntryWithTheConfiguredStationAeTitle() throws Exception {
         ReflectionTestUtils.setField(handler, "stationAeTitle", "XRAY1");
 
-        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "RX01 - Chest X-ray", "DX");
+        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "Chest X-ray", "DX");
 
         JsonNode step =
                 posted.path("Tags").path("ScheduledProcedureStepSequence").path(0);
@@ -81,7 +81,7 @@ class OrthancWorklistHandlerTest {
 
     @Test
     void shouldKeepOrthancAsTheStationWhenNothingIsConfigured() throws Exception {
-        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "RX01 - Chest X-ray", "DX");
+        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "Chest X-ray", "DX");
 
         assertEquals(
                 "ORTHANC",
@@ -96,7 +96,7 @@ class OrthancWorklistHandlerTest {
     void shouldTreatABlankStationAeTitleAsUnset() throws Exception {
         ReflectionTestUtils.setField(handler, "stationAeTitle", "   ");
 
-        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "RX01 - Chest X-ray", "DX");
+        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "Chest X-ray", "DX");
 
         assertEquals(
                 "ORTHANC",
@@ -110,14 +110,7 @@ class OrthancWorklistHandlerTest {
     @Test
     void shouldWriteBirthDateSexAndReferringPhysicianAtTheTopLevel() throws Exception {
         handler.createWorklistEntry(
-                "ID-0001",
-                "Doe^Jane",
-                "5F0C9B522C8E",
-                "RX01 - Chest X-ray",
-                "DX",
-                "19840307",
-                "F",
-                "Roe^Richard");
+                "ID-0001", "Doe^Jane", "5F0C9B522C8E", "Chest X-ray", "DX", "19840307", "F", "Roe^Richard");
 
         JsonNode tags = posted.path("Tags");
         assertEquals("19840307", tags.path("PatientBirthDate").asText());
@@ -133,8 +126,7 @@ class OrthancWorklistHandlerTest {
 
     @Test
     void shouldLeaveOutTheOptionalTagsWhenNullOrBlank() throws Exception {
-        handler.createWorklistEntry(
-                "ID-0001", "Doe^Jane", "5F0C9B522C8E", "RX01 - Chest X-ray", "DX", null, " ", null);
+        handler.createWorklistEntry("ID-0001", "Doe^Jane", "5F0C9B522C8E", "Chest X-ray", "DX", null, " ", null);
 
         JsonNode tags = posted.path("Tags");
         assertFalse(tags.has("PatientBirthDate"));

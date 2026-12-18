@@ -36,27 +36,19 @@ public class OrthancWorklistHandler {
     @Autowired
     private OrthancTokenProvider orthancTokenProvider;
 
-    /** Used when {@value #STATION_AET_PROPERTY} is unset or blank: the value hard-coded before UVL-EMR#424. */
+    /** Used when {@value #STATION_AET_PROPERTY} is unset or blank. */
     public static final String DEFAULT_STATION_AET = "ORTHANC";
 
     /** Spring maps the environment variable ORTHANC_WORKLIST_STATION_AET onto this property. */
     public static final String STATION_AET_PROPERTY = "orthanc.worklist.station.aet";
 
     /**
-     * The AE title written as ScheduledStationAETitle - the MODALITY expected to perform the step,
-     * not Orthanc (UVL-EMR#424).
+     * The AE title written as ScheduledStationAETitle: the modality expected to perform the step,
+     * not Orthanc.
      *
-     * <p>This was the literal "ORTHANC", the name of the PACS. A modality asks for its worklist
-     * filtered on its own AE title, and DICOM matching compares that with the value in each item,
-     * so every entry this bridge wrote was invisible to the X-ray unit. Measured by C-FIND on UAT on
-     * 7 Aug 2026 with two entries present: ScheduledStationAETitle=XRAY1 returned only the entry
-     * labelled XRAY1, an empty value returned both. A patch reading ORTHANC_WORKLIST_STATION_AET was
-     * shipped in a jar that day but never committed here, so every jar built since went back to
-     * ORTHANC while the compose file kept setting a variable nothing read.
-     *
-     * <p>The deployment
-     * sets it.
-     * Unset or blank keeps ORTHANC, so a site without the variable behaves as before.
+     * <p>A modality usually asks for its worklist filtered on its own AE title, and DICOM matching
+     * compares that with the value in each item, so an entry labelled with any other title is
+     * invisible to it. Set this to the AE title of the modality. Unset or blank keeps ORTHANC.
      */
     @Value("${" + STATION_AET_PROPERTY + ":" + DEFAULT_STATION_AET + "}")
     private String stationAeTitle = DEFAULT_STATION_AET;
@@ -71,8 +63,7 @@ public class OrthancWorklistHandler {
      * makes the database the sole guard against duplicates. Anything that clears or diverges from
      * that table - a reset, a restore, a fresh deployment onto an existing worklists volume - makes
      * every order look new again while the .wl files are still sitting there, and each one is
-     * written a second time. Observed on UAT after the table was cleared to re-test the payment
-     * gate: four orders gained a second entry, with today's scheduled date rather than their own.
+     * written a second time, with today's scheduled date rather than their own.
      *
      * <p>That matters at the modality, not just in the database: a duplicated accession number shows
      * the technician the same study twice with no way to tell which to choose.
@@ -87,7 +78,7 @@ public class OrthancWorklistHandler {
     }
 
     /**
-     * As above, with the patient's and the prescriber's details (UVL-EMR#890). Without
+     * As above, with the patient's and the prescriber's details. Without
      * PatientBirthDate, PatientSex and ReferringPhysicianName the modality shows the order day as the
      * birthday (age 0D), sex O and no physician. Each is already in its DICOM form (DA yyyyMMdd, CS
      * M/F/O, PN Family^Given, see {@link WorklistFields}); a null or blank one is left out of the

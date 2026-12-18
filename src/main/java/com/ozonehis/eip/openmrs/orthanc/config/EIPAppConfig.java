@@ -27,14 +27,15 @@ import org.springframework.context.annotation.Import;
 public class EIPAppConfig {
 
     /**
-     * The radiology concept list (see {@link RadiologyConcepts}): the members of the concept set
+     * The radiology concepts (see {@link RadiologyConcepts}): the members of the concept set
      * RADIOLOGY_CONCEPT_SET_UUID when it is set, read from OpenMRS FHIR and cached, otherwise
-     * RADIOLOGY_CONCEPT_UUIDS; with neither, the built-in list. X-rays are scheduled with the modality
-     * ORTHANC_WORKLIST_XRAY_MODALITY, DX when unset. Empty defaults mean "unset".
+     * RADIOLOGY_CONCEPT_UUIDS; with neither, none, and no worklist entry is created. Empty defaults
+     * mean "unset".
      */
     @Bean
     public RadiologyConcepts radiologyConcepts(
             @Value("${" + RadiologyConcepts.PROPERTY + ":}") String configured,
+            @Value("${" + RadiologyConcepts.MODALITIES_PROPERTY + ":}") String modalities,
             @Value("${" + RadiologyConcepts.XRAY_MODALITY_PROPERTY + ":}") String xrayModality,
             @Value("${" + RadiologyConcepts.SET_PROPERTY + ":}") String conceptSetUuid,
             @Value("${" + RadiologyConcepts.CACHE_SECONDS_PROPERTY + ":" + RadiologyConcepts.DEFAULT_CACHE_SECONDS
@@ -43,6 +44,7 @@ public class EIPAppConfig {
             IGenericClient openmrsFhirClient) {
         return new RadiologyConcepts(
                 configured,
+                modalities,
                 xrayModality,
                 conceptSetUuid,
                 new FhirConceptSetMembers(openmrsFhirClient),
