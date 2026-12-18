@@ -20,7 +20,7 @@ class SRReportFormatterTest {
 
     @Test
     void shouldReadFindingAndMeasurementFromOhifReport() throws Exception {
-        // Simplified tags of the OHIF SR saved on UAT 2026-10-14 (UVL-EMR#427), observer name redacted
+        // Simplified tags of an SR saved from OHIF, with made-up identifiers
         try (InputStream in = getClass().getResourceAsStream("/sr/ohif-measurement-report.json")) {
             JsonNode tags = mapper.readTree(in);
 
@@ -57,7 +57,8 @@ class SRReportFormatterTest {
                 SRReportFormatter.withAuthor(
                         "Report: Chest PA \u2014 Lungs clear (Length 81.5 mm).", "Aline Nelly DUSABE"));
         assertEquals(
-                "Report: Chest PA. Reported by: Jane Roe.", SRReportFormatter.withAuthor("Report: Chest PA", "Jane Roe"));
+                "Report: Chest PA. Reported by: Jane Roe.",
+                SRReportFormatter.withAuthor("Report: Chest PA", "Jane Roe"));
         assertEquals("Report: Chest PA", SRReportFormatter.withAuthor("Report: Chest PA", null));
     }
 }

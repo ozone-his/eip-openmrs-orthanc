@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
-/** FHIR to DICOM value mapping of the worklist entry (UVL-EMR#890). */
+/** FHIR to DICOM value mapping of the worklist entry. */
 class WorklistFieldsTest {
 
     @Test

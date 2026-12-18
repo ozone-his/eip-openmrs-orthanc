@@ -15,7 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * FHIR values turned into the DICOM values of a worklist entry (UVL-EMR#890). Each returns null when
+ * FHIR values turned into the DICOM values of a worklist entry. Each returns null when
  * the source is absent or unusable, and the caller then leaves the tag out: the modality fills in
  * its own default for a missing tag, which is better than a made-up value, and an empty value is
  * not what DICOM means by "unknown" for a date.

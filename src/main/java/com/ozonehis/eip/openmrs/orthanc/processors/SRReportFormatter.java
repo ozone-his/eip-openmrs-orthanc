@@ -21,7 +21,7 @@ import java.util.Set;
  * SeriesDescription (that is only the name typed in the save dialog): each annotation is a
  * "Measurement Group" container holding the label as a TEXT "Comment" (or a CODE "Finding"),
  * plus NUM items such as "Length 97.15 mm". Free TEXT items outside a group are kept too.
- * Measured on UAT 2026-10-14 (UVL-EMR#427): reading only SeriesDescription dropped all of it.
+ * Reading only SeriesDescription drops all of it.
  *
  * <p>Input is Orthanc's {@code /instances/{id}/simplified-tags} JSON.
  */

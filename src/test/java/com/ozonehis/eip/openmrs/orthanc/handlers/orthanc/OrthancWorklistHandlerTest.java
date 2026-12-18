@@ -114,8 +114,7 @@ class OrthancWorklistHandlerTest {
         JsonNode tags = posted.path("Tags");
         assertEquals("19840307", tags.path("PatientBirthDate").asText());
         assertEquals("F", tags.path("PatientSex").asText());
-        assertEquals(
-                "Roe^Richard", tags.path("ReferringPhysicianName").asText());
+        assertEquals("Roe^Richard", tags.path("ReferringPhysicianName").asText());
         // untouched
         assertEquals("ID-0001", tags.path("PatientID").asText());
         assertEquals("Doe^Jane", tags.path("PatientName").asText());
