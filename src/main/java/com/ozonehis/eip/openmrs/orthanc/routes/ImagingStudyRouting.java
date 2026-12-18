@@ -132,6 +132,7 @@ public class ImagingStudyRouting extends RouteBuilder {
             .end();
         from("direct:orthanc-get-instance-route")
             .routeId("orthanc-get-instance")
+            .setHeader(Constants.AUTHORIZATION, method(orthancTokenProvider, "getBasicAuthHeader"))
             .setHeader("token", method(orthancTokenProvider, "getToken"))
             .setHeader(Constants.CAMEL_HTTP_METHOD, constant(Constants.GET))
             .setHeader(Constants.CONTENT_TYPE, constant(Constants.APPLICATION_JSON))
@@ -139,6 +140,7 @@ public class ImagingStudyRouting extends RouteBuilder {
             .end();
         from("direct:orthanc-get-series-by-id-route")
             .routeId("orthanc-get-series-by-id")
+            .setHeader(Constants.AUTHORIZATION, method(orthancTokenProvider, "getBasicAuthHeader"))
             .setHeader("token", method(orthancTokenProvider, "getToken"))
             .setHeader(Constants.CAMEL_HTTP_METHOD, constant(Constants.GET))
             .setHeader(Constants.CONTENT_TYPE, constant(Constants.APPLICATION_JSON))
@@ -146,6 +148,7 @@ public class ImagingStudyRouting extends RouteBuilder {
             .end();
         from("direct:orthanc-get-study-by-id-route")
             .routeId("orthanc-get-study-by-id")
+            .setHeader(Constants.AUTHORIZATION, method(orthancTokenProvider, "getBasicAuthHeader"))
             .setHeader("token", method(orthancTokenProvider, "getToken"))
             .setHeader(Constants.CAMEL_HTTP_METHOD, constant(Constants.GET))
             .setHeader(Constants.CONTENT_TYPE, constant(Constants.APPLICATION_JSON))

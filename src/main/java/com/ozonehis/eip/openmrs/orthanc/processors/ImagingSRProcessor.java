@@ -17,7 +17,6 @@ import com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider;
 import com.ozonehis.eip.openmrs.orthanc.handlers.openmrs.OpenmrsDiagnosticReportHandler;
 import com.ozonehis.eip.openmrs.orthanc.repository.ProcessedSRRepository;
 import com.ozonehis.eip.openmrs.orthanc.repository.ProcessedStudyRepository;
-import java.util.HashMap;
 import java.util.Map;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -109,12 +108,7 @@ public class ImagingSRProcessor implements Processor {
             return;
         }
         try {
-            // Fetch instance metadata from Orthanc
-            Map<String, Object> headers = new HashMap<>();
-            headers.put(Constants.CAMEL_HTTP_METHOD, Constants.GET);
-            headers.put(Constants.CONTENT_TYPE, Constants.APPLICATION_JSON);
-            headers.put("token", orthancTokenProvider.getToken());
-
+            // Fetch instance metadata from Orthanc; the routes add the Orthanc credentials
             String instanceJson = producerTemplate.requestBodyAndHeaders(
                     "direct:orthanc-get-instance-route",
                     null,
@@ -123,8 +117,6 @@ public class ImagingSRProcessor implements Processor {
                             Constants.GET,
                             Constants.CONTENT_TYPE,
                             Constants.APPLICATION_JSON,
-                            "token",
-                            orthancTokenProvider.getToken(),
                             "orthanc.instance.id",
                             instanceId),
                     String.class);
@@ -146,8 +138,6 @@ public class ImagingSRProcessor implements Processor {
                             Constants.GET,
                             Constants.CONTENT_TYPE,
                             Constants.APPLICATION_JSON,
-                            "token",
-                            orthancTokenProvider.getToken(),
                             "orthanc.series.id",
                             parentSeries),
                     String.class);
@@ -239,8 +229,6 @@ public class ImagingSRProcessor implements Processor {
                             Constants.GET,
                             Constants.CONTENT_TYPE,
                             Constants.APPLICATION_JSON,
-                            "token",
-                            orthancTokenProvider.getToken(),
                             "orthanc.study.id",
                             orthancStudyId),
                     String.class);
@@ -293,9 +281,8 @@ public class ImagingSRProcessor implements Processor {
     }
 
     private JsonNode fetchSimplifiedTags(ObjectMapper mapper, String instanceId) throws java.io.IOException {
-        Request request = new Request.Builder()
-                .url(orthancBaseUrl + "/instances/" + instanceId + "/simplified-tags")
-                .header("token", orthancTokenProvider.getToken())
+        Request request = orthancTokenProvider
+                .authorize(new Request.Builder().url(orthancBaseUrl + "/instances/" + instanceId + "/simplified-tags"))
                 .build();
         try (Response response = new OkHttpClient().newCall(request).execute()) {
             if (!response.isSuccessful() || response.body() == null) {

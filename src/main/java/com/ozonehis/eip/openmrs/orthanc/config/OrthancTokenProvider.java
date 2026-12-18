@@ -15,37 +15,82 @@ import okhttp3.FormBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+/**
+ * How this bridge authenticates to Orthanc.
+ *
+ * <p>By default, with the Basic credentials of {@link OrthancConfig}, as an {@code Authorization}
+ * header. When {@value #OAUTH_ENABLED_PROPERTY} is true (environment variable {@code
+ * ORTHANC_OAUTH_ENABLED}), for an Orthanc that sits behind its authorization plugin, with an OAuth2
+ * client-credentials access token sent as a {@code token} header instead.
+ */
 @Slf4j
 @Component
 public class OrthancTokenProvider {
 
-    @Value("${OAUTH_ACCESS_TOKEN_URL:}")
+    public static final String OAUTH_ENABLED_PROPERTY = "orthanc.oauth.enabled";
+
+    /** Header the Orthanc authorization plugin reads the access token from. */
+    public static final String TOKEN_HEADER = "token";
+
+    @Value("${oauth.access.token.uri:${OAUTH_ACCESS_TOKEN_URL:}}")
     private String tokenUrl;
 
-    @Value("${OAUTH_CLIENT_ID:}")
+    @Value("${oauth.client.id:}")
     private String clientId;
 
-    @Value("${OAUTH_CLIENT_SECRET:}")
+    @Value("${oauth.client.secret:}")
     private String clientSecret;
 
-    @Value("${ORTHANC_OAUTH_ENABLED:false}")
+    @Value("${" + OAUTH_ENABLED_PROPERTY + ":false}")
     private boolean oauthEnabled;
+
+    @Autowired
+    private OrthancConfig orthancConfig;
 
     private String cachedToken;
     private long tokenExpiryMs;
 
+    public OrthancTokenProvider() {}
+
+    public OrthancTokenProvider(OrthancConfig orthancConfig, boolean oauthEnabled) {
+        this.orthancConfig = orthancConfig;
+        this.oauthEnabled = oauthEnabled;
+    }
+
+    public boolean isOauthEnabled() {
+        return oauthEnabled;
+    }
+
+    /** The access token for the {@code token} header, or null when Orthanc OAuth is off. */
     public String getToken() {
         if (!oauthEnabled) {
-            log.warn("OAuth is disabled, cannot get token for Orthanc");
             return null;
         }
         if (cachedToken == null || System.currentTimeMillis() >= tokenExpiryMs) {
             refreshToken();
         }
         return cachedToken;
+    }
+
+    /** The Basic {@code Authorization} header value, or null when Orthanc OAuth is on. */
+    public String getBasicAuthHeader() {
+        return oauthEnabled ? null : orthancConfig.authHeader();
+    }
+
+    /**
+     * Puts the credentials on a request to Orthanc: the {@code token} header when Orthanc OAuth is
+     * on and a token could be obtained, otherwise the Basic {@code Authorization} header.
+     */
+    public Request.Builder authorize(Request.Builder request) {
+        String token = getToken();
+        if (token != null) {
+            return request.header(TOKEN_HEADER, token);
+        }
+        return request.header("Authorization", orthancConfig.authHeader());
     }
 
     private void refreshToken() {

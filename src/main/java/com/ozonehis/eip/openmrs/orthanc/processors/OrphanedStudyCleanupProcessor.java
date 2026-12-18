@@ -137,13 +137,23 @@ public class OrphanedStudyCleanupProcessor implements Processor {
      */
     private boolean studyExistsInOrthanc(String orthancStudyId) {
         try {
-            Request request = new Request.Builder()
-                    .url(orthancBaseUrl + "/studies/" + orthancStudyId)
-                    .header("token", orthancTokenProvider.getToken())
+            Request request = orthancTokenProvider
+                    .authorize(new Request.Builder().url(orthancBaseUrl + "/studies/" + orthancStudyId))
                     .get()
                     .build();
             try (Response response = httpClient.newCall(request).execute()) {
-                return response.isSuccessful();
+                // Only "not found" means the study is gone. Any other answer - refused credentials,
+                // a server error - says nothing about the study, and must not delete anything.
+                if (response.code() == 404) {
+                    return false;
+                }
+                if (!response.isSuccessful()) {
+                    log.warn(
+                            "Orthanc answered {} for study {} - assuming it still exists (fail safe)",
+                            response.code(),
+                            orthancStudyId);
+                }
+                return true;
             }
         } catch (Exception e) {
             log.warn(

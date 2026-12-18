@@ -53,6 +53,10 @@ public class OpenmrsConfig {
         }
         String auth = getOpenmrsUsername() + ":" + getOpenmrsPassword();
         byte[] encodedAuth = Base64.encodeBase64(auth.getBytes());
-        return "Basic " + new String(encodedAuth);
+        if (isOauthEnabled()) {
+            return "Bearer " + tokenCache.getTokenInfo().getAccessToken();
+        } else {
+            return "Basic " + new String(encodedAuth);
+        }
     }
 }

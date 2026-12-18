@@ -40,6 +40,7 @@ public class GetSeriesRoute extends RouteBuilder {
                 .routeId("orthanc-get-series-route")
                 .setHeader(Constants.CAMEL_HTTP_METHOD, constant(Constants.GET))
                 .setHeader(Constants.CONTENT_TYPE, constant(Constants.APPLICATION_JSON))
+                .setHeader(Constants.AUTHORIZATION, method(orthancTokenProvider, "getBasicAuthHeader"))
                 .setHeader("token", method(orthancTokenProvider, "getToken"))
                 .toD(orthancConfig.getOrthancBaseUrl() + GET_SERIES_ENDPOINT + "${header." + Constants.HEADER_SERIES_ID + "}")
                 .end();

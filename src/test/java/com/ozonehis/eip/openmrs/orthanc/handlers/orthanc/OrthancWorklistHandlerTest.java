@@ -9,8 +9,6 @@ package com.ozonehis.eip.openmrs.orthanc.handlers.orthanc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,8 +52,9 @@ class OrthancWorklistHandlerTest {
 
         OrthancConfig config = new OrthancConfig();
         config.setOrthancBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
-        OrthancTokenProvider tokenProvider = mock(OrthancTokenProvider.class);
-        when(tokenProvider.getToken()).thenReturn("token");
+        config.setOrthancUsername("orthanc");
+        config.setOrthancPassword("orthanc");
+        OrthancTokenProvider tokenProvider = new OrthancTokenProvider(config, false);
 
         handler = new OrthancWorklistHandler();
         ReflectionTestUtils.setField(handler, "orthancConfig", config);

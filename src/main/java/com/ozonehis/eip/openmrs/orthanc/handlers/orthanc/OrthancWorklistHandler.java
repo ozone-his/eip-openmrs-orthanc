@@ -131,11 +131,8 @@ public class OrthancWorklistHandler {
         payload.set("Tags", tags);
 
         String url = orthancConfig.getOrthancBaseUrl() + "/worklists/create";
-        String token = orthancTokenProvider.getToken();
-
-        Request request = new Request.Builder()
-                .url(url)
-                .header("token", token)
+        Request request = orthancTokenProvider
+                .authorize(new Request.Builder().url(url))
                 .post(RequestBody.create(mapper.writeValueAsString(payload), MediaType.parse("application/json")))
                 .build();
 
@@ -174,9 +171,8 @@ public class OrthancWorklistHandler {
         if (accessionNumber == null || accessionNumber.isEmpty()) {
             return null;
         }
-        Request request = new Request.Builder()
-                .url(orthancConfig.getOrthancBaseUrl() + "/worklists")
-                .header("token", orthancTokenProvider.getToken())
+        Request request = orthancTokenProvider
+                .authorize(new Request.Builder().url(orthancConfig.getOrthancBaseUrl() + "/worklists"))
                 .build();
         try (Response response = httpClient.newCall(request).execute()) {
             if (!response.isSuccessful()) {

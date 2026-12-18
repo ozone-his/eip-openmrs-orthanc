@@ -36,14 +36,9 @@ public class OrthancImagingStudyHandler {
     private OrthancTokenProvider orthancTokenProvider;
 
     public byte[] fetchStudyBinaryData(String studyUrl) throws IOException {
-        String token = orthancTokenProvider.getToken();
-        Request.Builder requestBuilder = new Request.Builder().url(studyUrl);
-        if (token != null) {
-            requestBuilder.header("token", token);
-        } else {
-            requestBuilder.header("Authorization", orthancConfig.authHeader());
-        }
-        Request request = requestBuilder.build();
+        Request request = orthancTokenProvider
+                .authorize(new Request.Builder().url(studyUrl))
+                .build();
         OkHttpClient client = new OkHttpClient();
         try (Response response = client.newCall(request).execute()) {
             if (!response.isSuccessful()) {

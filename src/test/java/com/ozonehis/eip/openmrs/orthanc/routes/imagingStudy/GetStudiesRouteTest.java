@@ -32,7 +32,8 @@ class GetStudiesRouteTest extends CamelSpringTestSupport {
         orthancConfig.setOrthancUsername("orthanc");
         orthancConfig.setOrthancPassword("orthanc");
         orthancConfig.setOrthancBaseUrl("http://localhost:8889/");
-        return new GetStudiesRoute(orthancConfig, new com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider());
+        return new GetStudiesRoute(
+                orthancConfig, new com.ozonehis.eip.openmrs.orthanc.config.OrthancTokenProvider(orthancConfig, false));
     }
 
     @Override
@@ -61,6 +62,8 @@ class GetStudiesRouteTest extends CamelSpringTestSupport {
         // Expectations
         MockEndpoint mockCreatePartnerEndpoint = getMockEndpoint("mock:get-studies");
         mockCreatePartnerEndpoint.expectedMessageCount(1);
+        // Orthanc OAuth is off: the Basic credentials are sent, as before
+        mockCreatePartnerEndpoint.expectedHeaderReceived("Authorization", "Basic b3J0aGFuYzpvcnRoYW5j");
         mockCreatePartnerEndpoint.setResultWaitTime(100);
 
         // Act
